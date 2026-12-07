@@ -31,6 +31,7 @@
                 <MenuItem Header="C_ancel" Click="Cancel_Click" />
                 <MenuItem Header="_Lookup Table Name..." InputGestureText="F7" Click="LookupTable_Click" />
                 <MenuItem Header="Lookup _Procedure Name..." InputGestureText="F8" Click="LookupProcedure_Click" />
+                <MenuItem Header="SQL _History..." InputGestureText="F4" Click="SqlHistory_Click" />
                 <Separator />
                 <MenuItem Header="_Commit" InputGestureText="Ctrl+Shift+C" Click="Commit_Click" />
                                 <MenuItem Header="_Rollback" InputGestureText="Ctrl+Shift+R" Click="Rollback_Click" />

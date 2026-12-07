@@ -32,6 +32,16 @@ public sealed class UserSettings
     public string ResultFontFamily { get; set; } = "Consolas";
     public double ResultFontSize { get; set; } = 12;
 
+    /// <summary>Last window bounds (restore bounds when maximized); null until the window has been closed once.</summary>
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; } = true;
+
+    /// <summary>How many days of (unshared) SQL history to keep; older entries are removed at startup.</summary>
+    public int HistoryRetentionDays { get; set; } = 60;
+
     public const double MinFontSize = 6;
     public const double MaxFontSize = 72;
 

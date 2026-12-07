@@ -96,6 +96,7 @@ public partial class MainWindow : Window
             if (e.Key == Key.F5) { e.Handled = true; _ = ExecuteAsync(selectedOnly: false); }
             else if (e.Key == Key.F1) { e.Handled = true; HelpWindow.ShowHelp(this); }
             else if (e.Key == Key.F7) { e.Handled = true; _ = LookupTableAsync(); }
+            else if (e.Key == Key.F4) { e.Handled = true; ShowSqlHistory(); }
             else if (e.Key == Key.F8) { e.Handled = true; _ = LookupAsync(procedure: true); }
             else if (e.Key == Key.F11) { e.Handled = true; Connect_Click(this, e); }
             else if (e.Key == Key.F12) { e.Handled = true; Disconnect_Click(this, e); }
@@ -109,6 +110,8 @@ public partial class MainWindow : Window
         _plusTab.Drop += PlusTab_Drop;
         Tabs.Items.Add(_plusTab);
         AddTab();
+        RestoreWindowPlacement();
+        _history.Purge(_settings.HistoryRetentionDays);
         ContentRendered += (_, _) =>
         {
             if (_startupConnectShown) return;
@@ -489,6 +492,37 @@ public partial class MainWindow : Window
 
     private void LookupProcedure_Click(object sender, RoutedEventArgs e) => _ = LookupAsync(procedure: true);
 
+    private readonly SqlHistory _history = new(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(UserSettings.FilePath)!, "sql-history.json"));
+
+    private static (string Key, string Label)? HistoryKey(QueryTab tab) =>
+        tab.StorePid is { } pid ? ($"PID {pid}", tab.PidLabel ?? $"PID {pid}")
+        : tab.Asa is { } asa ? ($"ASA: {asa.Info.DisplayName}", $"ASA: {asa.Info.DisplayName}")
+        : tab.Session is { } s ? ($"SQL Server: {s.Profile.Server}", s.Profile.Server)
+        : null;
+
+    private void RecordHistory(QueryTab tab, string sql)
+    {
+        if (HistoryKey(tab) is { } k) _history.Record(k.Key, k.Label, sql);
+    }
+
+    private void SqlHistory_Click(object sender, RoutedEventArgs e) => ShowSqlHistory();
+
+    private void ShowSqlHistory()
+    {
+        if (Current is not { } tab) return;
+        if (HistoryKey(tab) is not { } k)
+        {
+            MessageBox.Show(this, "Connect this tab first; SQL history is kept per connection.", "SQL History");
+            return;
+        }
+
+        var dlg = new SqlHistoryDialog(_history, k.Key, k.Label, _settings.HistoryRetentionDays, d => { _settings.HistoryRetentionDays = d; _settings.Save(); }) { Owner = this };
+        if (dlg.ShowDialog() != true || dlg.SelectedSql is not { } sql) return;
+        var ed = tab.Editor;
+        ed.Document.Replace(ed.SelectionStart, ed.SelectionLength, sql);
+        ed.Focus();
+    }
+
     private void LookupTable_Click(object sender, RoutedEventArgs e) => _ = LookupTableAsync();
 
     private async void DbBox_DropDownOpened(object? sender, EventArgs e)
@@ -804,6 +838,7 @@ public partial class MainWindow : Window
         if (!rerun && !ConfirmDiscardGridEdits(tab)) return;
         if (rerun) tab.DiscardGridEdits();
         tab.LastRun = (sql, scope);
+        if (!rerun) RecordHistory(tab, sql);
 
         tab.Running = new CancellationTokenSource();
         CancelButton.IsEnabled = true;
@@ -843,6 +878,7 @@ public partial class MainWindow : Window
         if (!rerun && !ConfirmDiscardGridEdits(tab)) return;
         if (rerun) tab.DiscardGridEdits();
         tab.LastRun = (sql, scope);
+        if (!rerun) RecordHistory(tab, sql);
 
         tab.Running = new CancellationTokenSource();
         CancelButton.IsEnabled = true;
@@ -940,6 +976,35 @@ public partial class MainWindow : Window
 
     private bool _closing;
 
+    private void RestoreWindowPlacement()
+    {
+        if (_settings.WindowWidth is > 0 and var w && _settings.WindowHeight is > 0 and var h
+            && _settings.WindowLeft is { } l && _settings.WindowTop is { } t)
+        {
+            var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            if (screen.IntersectsWith(new Rect(l, t, w, h)))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = l; Top = t; Width = Math.Max(w, MinWidth); Height = Math.Max(h, MinHeight);
+            }
+        }
+
+        WindowState = _settings.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
+    }
+
+    private void SaveWindowPlacement()
+    {
+        var b = RestoreBounds;
+        if (!b.IsEmpty)
+        {
+            _settings.WindowLeft = b.Left; _settings.WindowTop = b.Top;
+            _settings.WindowWidth = b.Width; _settings.WindowHeight = b.Height;
+        }
+
+        _settings.WindowMaximized = WindowState == WindowState.Maximized;
+        _settings.Save();
+    }
+
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         if (_closing) return;
@@ -956,7 +1021,7 @@ public partial class MainWindow : Window
         }
         if (!await _coordinator.OnApplicationExitingAsync()) return;
         _closing = true;
-        foreach (var t in Tabs.Items.OfType<QueryTab>()) LogDisconnect(t);
+        SaveWindowPlacement();
         foreach (var s in _sessions.Sessions.ToArray()) await _sessions.CloseSessionAsync(s.Id);
         Close();
     }
