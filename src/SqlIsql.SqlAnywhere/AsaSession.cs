@@ -104,8 +104,13 @@ public sealed class AsaSession : IAsyncDisposable
 
     internal void SetRunning(OdbcCommand? command) => _running = command;
 
+    private IntPtr _nativeStmt;
+    internal void SetNativeStatement(IntPtr stmt) => _nativeStmt = stmt;
+
     public bool Cancel()
     {
+        var native = _nativeStmt;
+        if (native != IntPtr.Zero) { try { NativeOdbcStatement.Cancel(native); return true; } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { } }
         var cmd = _running;
         if (cmd is null) return false;
         try { cmd.Cancel(); return true; }

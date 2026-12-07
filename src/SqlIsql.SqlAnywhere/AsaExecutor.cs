@@ -41,8 +41,21 @@ public sealed class AsaExecutor
                 int? affected = null;
                 try
                 {
-                    affected = RunStatement(session, batch, request, resultSets, messages, ct);
+                    if (!TryRunFast(session, batch, request, resultSets, messages, out affected))
+                        affected = RunStatement(session, batch, request, resultSets, messages, ct);
                     ApplyPendingRules(session, batch.Text);
+                }
+                catch (NativeOdbcException ex) when (ct.IsCancellationRequested)
+                {
+                    _ = ex;
+                    ok = false;
+                    cancelled = true;
+                }
+                catch (NativeOdbcException ex)
+                {
+                    ok = false;
+                    messages.Add(new ExecutionMessage(MessageSeverity.Error,
+                        $"SQLCODE {ex.NativeError}, SQLSTATE {ex.SqlState}: {StripDriverPrefix(ex.Message)}", batch.Index, ex.NativeError));
                 }
                 catch (OdbcException ex) when (ct.IsCancellationRequested)
                 {
@@ -93,6 +106,101 @@ public sealed class AsaExecutor
             case AsaStatementKind.Commit:
             case AsaStatementKind.Rollback: session.SetPending(false); break;
         }
+    }
+
+    // Block-fetching path (many rows per round trip). Returns false when native ODBC is unavailable so the caller uses the managed path.
+    private bool TryRunFast(AsaSession session, SqlBatch batch, ExecutionRequest request, List<ResultSetData> resultSets, List<ExecutionMessage> messages, out int? affected)
+    {
+        affected = null;
+        using var st = NativeOdbcStatement.TryCreate(session.Connection);
+        if (st is null) return false;
+
+        void Info(string text) => messages.Add(new ExecutionMessage(MessageSeverity.Info, StripDriverPrefix(text), batch.Index));
+        session.SetNativeStatement(st.Handle);
+        try
+        {
+            var clock = Stopwatch.StartNew();
+            st.Execute(batch.Text, Info);
+            var serverMs = clock.ElapsedMilliseconds;
+            var ordinal = 0;
+            var returnedRows = false;
+            long rowsAffected = -1;
+            do
+            {
+                var columns = st.Describe();
+                if (columns.Length > 0)
+                {
+                    returnedRows = true;
+                    clock.Restart();
+                    var rs = ReadNative(st, columns, batch, ordinal, resultSets.Count, request.RowLimit, Info, out var closed);
+                    resultSets.Add(rs);
+                    messages.Add(new ExecutionMessage(MessageSeverity.Info,
+                        $"Timing: server execute {serverMs:N0} ms; fetched {rs.Rows.RowCount:N0} rows in {clock.ElapsedMilliseconds:N0} ms (block fetch){(rs.IsTruncated ? " (row limit reached)" : "")}", batch.Index));
+                    ordinal++;
+                    if (closed) break;
+                }
+                else
+                {
+                    var n = st.RowCount();
+                    if (n >= 0) rowsAffected = n;
+                }
+            } while (st.MoreResults(Info));
+
+            affected = rowsAffected >= 0 && !returnedRows ? (int)rowsAffected : null;
+            return true;
+        }
+        finally
+        {
+            session.SetNativeStatement(IntPtr.Zero);
+        }
+    }
+
+    private ResultSetData ReadNative(NativeOdbcStatement st, NativeColumn[] cols, SqlBatch batch, int ordinal, int index, RowLimit limit, Action<string> info, out bool closed)
+    {
+        closed = false;
+        var columns = cols.Select(c => new ColumnMetadata(c.Index, c.Name, c.TypeName, true, false, false, false)).ToList();
+        var store = new InMemoryResultRowStore(columns.Count);
+        var policy = new RowLimitPolicy();
+        var truncated = false;
+        long read = 0;
+        st.Bind(cols, limit.Kind == RowLimitKind.Fixed && limit.Value is > 0 and < 1000 ? limit.Value + 1 : 1000);
+        while (true)
+        {
+            var n = st.FetchBlock(info);
+            if (n == 0) break;
+            for (var r = 0; r < n; r++)
+            {
+                if (policy.HasReachedLimit(limit, read))
+                {
+                    truncated = true;
+                    // Closing the cursor early is safe only for a lone SELECT; otherwise keep draining so later statements still run.
+                    if (_truncation.Plan(batch, ordinal) == TruncationAction.CancelCommand)
+                    {
+                        st.CloseCursor();
+                        closed = true;
+                        goto done;
+                    }
+
+                    break;
+                }
+
+                var row = new object?[cols.Length];
+                for (var c = 0; c < cols.Length; c++) row[c] = st.GetValue(cols[c], c, r);
+                store.Append(row);
+                read++;
+            }
+        }
+
+    done:
+        return new ResultSetData
+        {
+            Index = index,
+            SourceBatchIndex = batch.Index,
+            Columns = columns,
+            Rows = store,
+            IsTruncated = truncated,
+            SourceSql = ordinal == 0 ? batch.Text : null
+        };
     }
 
     private int? RunStatement(AsaSession session, SqlBatch batch, ExecutionRequest request, List<ResultSetData> resultSets, List<ExecutionMessage> messages, CancellationToken ct)
