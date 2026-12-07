@@ -265,6 +265,12 @@ public partial class MainWindow : Window
         if (new FontDialog(_settings) { Owner = this }.ShowDialog() == true) ApplyAllFonts();
     }
 
+    private void AutoRowHeight_Click(object sender, RoutedEventArgs e)
+    {
+        GridHelper.AutoRowHeight = ((MenuItem)sender).IsChecked;
+        foreach (var t in Tabs.Items.OfType<QueryTab>()) t.ApplyAutoRowHeight();
+    }
+
     private QueryTab AddTab()
     {
         var tab = new QueryTab(++_tabCounter);

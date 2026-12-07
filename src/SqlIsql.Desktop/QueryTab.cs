@@ -221,6 +221,11 @@ public sealed class QueryTab : TabItem
 
     public (string Sql, ExecutionScope Scope)? LastRun { get; set; }
 
+    public void ApplyAutoRowHeight()
+    {
+        foreach (var item in ResultTabs.Items.OfType<TabItem>()) GridHelper.ApplyAutoHeight(item.Content);
+    }
+
     public (string Sql, ExecutionScope Scope) GetSql(bool selectedOnly) =>
         selectedOnly ? (Editor.SelectedText, ExecutionScope.SelectedText) : (Editor.Text, ExecutionScope.AllText);
 }

@@ -13,6 +13,10 @@ internal static class GridHelper
     private static Style? _nullStyle;
 
     /// <summary>Shows (Null) cells in grey italics so a database NULL is not mistaken for text.</summary>
+    public static bool AutoRowHeight { get; set; }
+
+    private static Style? _wrapStyle;
+
     public static void StyleNullCells(DataGridColumn column)
     {
         if (column is not DataGridTextColumn text) return;
@@ -25,9 +29,50 @@ internal static class GridHelper
             style.Triggers.Add(trigger);
             style.Seal();
             _nullStyle = style;
+
+            var wrap = new Style(typeof(TextBlock), style);
+            wrap.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap));
+            wrap.Seal();
+            _wrapStyle = wrap;
+
+            var single = new Style(typeof(TextBlock), style);
+            var h = new System.Windows.Data.MultiBinding { Converter = new LineHeightConverter() };
+            h.Bindings.Add(new System.Windows.Data.Binding("FontSize") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.Self) });
+            h.Bindings.Add(new System.Windows.Data.Binding("FontFamily") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.Self) });
+            single.Setters.Add(new Setter(FrameworkElement.MaxHeightProperty, h));
+            single.Setters.Add(new Setter(UIElement.ClipToBoundsProperty, true));
+            single.Seal();
+            _singleLineStyle = single;
         }
 
-        text.ElementStyle = _nullStyle;
+        ApplyAutoHeight(text);
+    }
+
+    private static Style? _singleLineStyle;
+
+    // Caps a cell at one text line so values containing line breaks don't make rows taller.
+    private sealed class LineHeightConverter : System.Windows.Data.IMultiValueConverter
+    {
+        public object Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            values is [double size, System.Windows.Media.FontFamily family] ? Math.Ceiling(size * family.LineSpacing) : double.PositiveInfinity;
+
+        public object[] ConvertBack(object value, Type[] targetTypes, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
+    }
+
+    /// <summary>Wraps long cell text so rows grow to fit it; off by default.</summary>
+    public static void ApplyAutoHeight(DataGridTextColumn column)
+    {
+        column.ElementStyle = AutoRowHeight ? _wrapStyle : _singleLineStyle;
+        column.MaxWidth = AutoRowHeight ? 400 : double.PositiveInfinity;
+        column.Width = DataGridLength.Auto;
+    }
+
+    /// <summary>Applies the current auto-height setting to the grid inside a result tab's content.</summary>
+    public static void ApplyAutoHeight(object? content)
+    {
+        var grid = content as DataGrid ?? (content as Panel)?.Children.OfType<DataGrid>().FirstOrDefault();
+        if (grid is null) return;
+        foreach (var c in grid.Columns.OfType<DataGridTextColumn>()) ApplyAutoHeight(c);
     }
 
     /// <summary>Shows a 1-based line number in the row header; it follows sorting, inserts and removals.</summary>
