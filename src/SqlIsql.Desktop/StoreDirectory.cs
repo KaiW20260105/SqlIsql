@@ -1,0 +1,153 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+
+namespace SqlIsql.Desktop;
+
+public enum StoreDbType { Unknown, Sybase, MsSql }
+
+/// <summary>One database server (machine name contains SVR) of a store (PID).</summary>
+public sealed record StoreServer(string Pid, string StoreName, string MachineName, string Province, string IpAddress, StoreDbType DbType, bool Active)
+{
+    public string DbTypeText => DbType switch { StoreDbType.Sybase => "Sybase", StoreDbType.MsSql => "MSSQL", _ => "Unknown" };
+}
+
+/// <summary>Reads the "Rx Systems" sheet of the Command Centre export (.xlsx) without any Excel dependency.</summary>
+public static partial class StoreDirectory
+{
+    public const string SheetName = "Rx Systems";
+
+    /// <summary>The Command Centre export that sits next to the application (name starts with "Store Exports"), newest first; null when absent.</summary>
+    public static string? FindExport(string? folder = null)
+    {
+        folder ??= Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
+        try
+        {
+            return Directory.EnumerateFiles(folder, "Store Exports*.xlsx")
+                .Where(f => !Path.GetFileName(f).StartsWith("~$", StringComparison.Ordinal))
+                .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public static List<StoreServer> LoadActiveServers(string path) =>
+        Load(path).Where(s => s.Active).OrderBy(s => s.Pid, StringComparer.Ordinal).ThenBy(s => s.MachineName, StringComparer.OrdinalIgnoreCase).ToList();
+
+    public static List<StoreServer> Load(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        var rows = ReadSheet(zip, SheetName);
+        if (rows.Count == 0) return [];
+
+        var header = rows[0];
+        int Col(string name) => header.FirstOrDefault(kv => string.Equals(kv.Value.Trim(), name, StringComparison.OrdinalIgnoreCase)).Key is var k && k > 0 ? k : -1;
+        var cols = new
+        {
+            Pid = Col("PID"), Store = Col("STORE NAME"), Machine = Col("Machine Name"), Province = Col("PROVINCE"),
+            Inactive = Col("Inactive"), Database = Col("Database"), Engine = Col("DB ENGINE"), Ip = Col("IP ADDRESS")
+        };
+        if (cols.Pid < 0 || cols.Machine < 0 || cols.Inactive < 0)
+            throw new InvalidDataException($"Sheet '{SheetName}' must contain the columns PID, Machine Name and Inactive.");
+
+        string Get(Dictionary<int, string> r, int c) => c > 0 && r.TryGetValue(c, out var v) ? v.Trim() : "";
+
+        var list = new List<StoreServer>();
+        foreach (var r in rows.Skip(1))
+        {
+            var pid = Get(r, cols.Pid);
+            var machine = Get(r, cols.Machine);
+            if (pid.Length == 0 || !machine.Contains("SVR", StringComparison.OrdinalIgnoreCase)) continue;
+            list.Add(new StoreServer(pid, Get(r, cols.Store), machine, Get(r, cols.Province), FirstIp(Get(r, cols.Ip)),
+                ClassifyDb(Get(r, cols.Database), Get(r, cols.Engine)), !Get(r, cols.Inactive).Equals("Yes", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        return list;
+    }
+
+    /// <summary>The Database column decides; when it is blank, a numeric DB ENGINE (SQL Anywhere 9/16/17) means Sybase and a "SQL Server" engine text means MSSQL.</summary>
+    public static StoreDbType ClassifyDb(string database, string engine)
+    {
+        if (database.Equals("MSSQL", StringComparison.OrdinalIgnoreCase)) return StoreDbType.MsSql;
+        if (database.Equals("Sybase", StringComparison.OrdinalIgnoreCase)) return StoreDbType.Sybase;
+        if (engine.Contains("SQL Server", StringComparison.OrdinalIgnoreCase)) return StoreDbType.MsSql;
+        if (DigitsOnly().IsMatch(engine)) return StoreDbType.Sybase;
+        return StoreDbType.Unknown;
+    }
+
+    /// <summary>With several addresses, prefers the one starting with 10.64; otherwise the first.</summary>
+    internal static string FirstIp(string value)
+    {
+        var ips = value.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return ips.FirstOrDefault(i => i.StartsWith("10.64.", StringComparison.Ordinal)) ?? ips.FirstOrDefault() ?? "";
+    }
+
+    [GeneratedRegex(@"^\d+(\.\d+)*$")]
+    private static partial Regex DigitsOnly();
+
+    private static List<Dictionary<int, string>> ReadSheet(ZipArchive zip, string sheetName)
+    {
+        XNamespace main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        XNamespace rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        XNamespace pkg = "http://schemas.openxmlformats.org/package/2006/relationships";
+
+        XDocument Open(string name) =>
+            XDocument.Load(zip.GetEntry(name)?.Open() ?? throw new InvalidDataException($"Not a valid .xlsx file (missing {name})."));
+
+        var workbook = Open("xl/workbook.xml");
+        var sheet = workbook.Descendants(main + "sheet").FirstOrDefault(s => string.Equals((string?)s.Attribute("name"), sheetName, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException($"The workbook has no sheet named '{sheetName}'.");
+        var rid = (string?)sheet.Attribute(rel + "id");
+        var target = Open("xl/_rels/workbook.xml.rels").Descendants(pkg + "Relationship").First(r => (string?)r.Attribute("Id") == rid).Attribute("Target")!.Value;
+        var sheetPath = target.StartsWith('/') ? target.TrimStart('/') : "xl/" + target;
+
+        var shared = new List<string>();
+        if (zip.GetEntry("xl/sharedStrings.xml") is not null)
+            shared = Open("xl/sharedStrings.xml").Descendants(main + "si").Select(si => string.Concat(si.Descendants(main + "t").Select(t => t.Value))).ToList();
+
+        var rows = new List<Dictionary<int, string>>();
+        using var s = (zip.GetEntry(sheetPath) ?? throw new InvalidDataException("Sheet data not found.")).Open();
+        using var reader = System.Xml.XmlReader.Create(s);
+        reader.MoveToContent();
+        while (!reader.EOF)
+        {
+            if (reader.NodeType != System.Xml.XmlNodeType.Element || reader.LocalName != "row") { reader.Read(); continue; }
+            var row = (XElement)XNode.ReadFrom(reader);
+            var cells = new Dictionary<int, string>();
+            foreach (var c in row.Elements(main + "c"))
+            {
+                var col = ColumnIndex((string?)c.Attribute("r") ?? "");
+                if (col <= 0) continue;
+                var type = (string?)c.Attribute("t");
+                var raw = (string?)c.Element(main + "v");
+                var text = type switch
+                {
+                    "s" when int.TryParse(raw, out var i) && i >= 0 && i < shared.Count => shared[i],
+                    "inlineStr" => string.Concat(c.Descendants(main + "t").Select(t => t.Value)),
+                    _ => raw ?? ""
+                };
+                cells[col] = text;
+            }
+
+            rows.Add(cells);
+        }
+
+        return rows;
+    }
+
+    private static int ColumnIndex(string cellRef)
+    {
+        var n = 0;
+        foreach (var ch in cellRef)
+        {
+            if (!char.IsLetter(ch)) break;
+            n = n * 26 + (char.ToUpperInvariant(ch) - 'A' + 1);
+        }
+
+        return n;
+    }
+}

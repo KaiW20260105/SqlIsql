@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SqlIsql.GridEngine\SqlIsql.GridEngine.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\SqlIsql.Core\SqlIsql.Core.csproj" />
+    <ProjectReference Include="..\SqlIsql.Connections\SqlIsql.Connections.csproj" />
+    <ProjectReference Include="..\SqlIsql.Execution\SqlIsql.Execution.csproj" />
+    <ProjectReference Include="..\SqlIsql.Transactions\SqlIsql.Transactions.csproj" />
+  </ItemGroup>
+</Project>

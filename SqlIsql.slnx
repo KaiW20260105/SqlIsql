@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SqlIsql.Connections/SqlIsql.Connections.csproj" />
+    <Project Path="src/SqlIsql.Core/SqlIsql.Core.csproj" />
+    <Project Path="src/SqlIsql.Desktop/SqlIsql.Desktop.csproj" />
+    <Project Path="src/SqlIsql.Execution/SqlIsql.Execution.csproj" />
+    <Project Path="src/SqlIsql.GridEngine/SqlIsql.GridEngine.csproj" />
+    <Project Path="src/SqlIsql.History/SqlIsql.History.csproj" />
+    <Project Path="src/SqlIsql.SqlAnywhere/SqlIsql.SqlAnywhere.csproj" />
+    <Project Path="src/SqlIsql.Transactions/SqlIsql.Transactions.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SqlIsql.Connections.Tests/SqlIsql.Connections.Tests.csproj" />
+    <Project Path="tests/SqlIsql.Desktop.Tests/SqlIsql.Desktop.Tests.csproj" />
+    <Project Path="tests/SqlIsql.Execution.Tests/SqlIsql.Execution.Tests.csproj" />
+    <Project Path="tests/SqlIsql.GridEngine.Tests/SqlIsql.GridEngine.Tests.csproj" />
+    <Project Path="tests/SqlIsql.History.Tests/SqlIsql.History.Tests.csproj" />
+    <Project Path="tests/SqlIsql.SqlAnywhere.Tests/SqlIsql.SqlAnywhere.Tests.csproj" />
+    <Project Path="tests/SqlIsql.Transactions.Tests/SqlIsql.Transactions.Tests.csproj" />
+  </Folder>
+</Solution>

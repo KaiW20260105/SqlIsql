@@ -1,0 +1,220 @@
+using System.Collections.Specialized;
+using System.Data;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace SqlIsql.Desktop;
+
+/// <summary>Behaviour shared by all result grids: line numbers and copying of selected cells/rows.</summary>
+internal static class GridHelper
+{
+    private static Style? _nullStyle;
+
+    /// <summary>Shows (Null) cells in grey italics so a database NULL is not mistaken for text.</summary>
+    public static void StyleNullCells(DataGridColumn column)
+    {
+        if (column is not DataGridTextColumn text) return;
+        if (_nullStyle is null)
+        {
+            var style = new Style(typeof(TextBlock));
+            var trigger = new DataTrigger { Binding = new System.Windows.Data.Binding("Text") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.Self) }, Value = QueryTab.NullText };
+            trigger.Setters.Add(new Setter(TextBlock.FontStyleProperty, FontStyles.Italic));
+            trigger.Setters.Add(new Setter(TextBlock.ForegroundProperty, Brushes.Gray));
+            style.Triggers.Add(trigger);
+            style.Seal();
+            _nullStyle = style;
+        }
+
+        text.ElementStyle = _nullStyle;
+    }
+
+    /// <summary>Shows a 1-based line number in the row header; it follows sorting, inserts and removals.</summary>
+    public static void AttachRowNumbers(DataGrid grid)
+    {
+        AttachWheelScroll(grid);
+        grid.HeadersVisibility = DataGridHeadersVisibility.All;
+        grid.RowHeaderWidth = double.NaN;
+        var headerStyle = new Style(typeof(System.Windows.Controls.Primitives.DataGridRowHeader), grid.RowHeaderStyle);
+        headerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Right));
+        headerStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(6, 0, 6, 0)));
+        headerStyle.Setters.Add(new Setter(Control.MinWidthProperty, 36.0));
+        headerStyle.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.DimGray));
+        grid.RowHeaderStyle = headerStyle;
+        grid.LoadingRow += (_, e) => e.Row.Header = (e.Row.GetIndex() + 1).ToString();
+        if (grid.Items is INotifyCollectionChanged incc)
+            incc.CollectionChanged += (_, _) => grid.Dispatcher.BeginInvoke(new Action(() => Renumber(grid)), System.Windows.Threading.DispatcherPriority.Background);
+        grid.Sorting += (_, _) => grid.Dispatcher.BeginInvoke(new Action(() => Renumber(grid)), System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>Wheel scrolls sideways when all rows fit vertically, otherwise up/down. Ctrl+wheel (zoom) is left alone.</summary>
+    private static void AttachWheelScroll(DataGrid grid)
+    {
+        grid.PreviewMouseWheel += (_, e) =>
+        {
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
+            var sv = FindScrollViewer(grid);
+            if (sv is null || sv.ScrollableHeight > 0 || sv.ScrollableWidth <= 0) return;
+            sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta);
+            e.Handled = true;
+        };
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject d)
+    {
+        if (d is ScrollViewer s) return s;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            if (FindScrollViewer(VisualTreeHelper.GetChild(d, i)) is { } found) return found;
+        return null;
+    }
+
+    private static void Renumber(DataGrid grid)
+    {
+        for (var i = 0; i < grid.Items.Count; i++)
+            if (grid.ItemContainerGenerator.ContainerFromIndex(i) is DataGridRow row) row.Header = (i + 1).ToString();
+    }
+
+    /// <summary>Right-click selection: a row header selects the whole row; a cell that is not already selected becomes the only selected cell.</summary>
+    public static void SelectAt(DataGrid grid, object? originalSource)
+    {
+        for (var d = originalSource as DependencyObject; d is not null; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        {
+            if (d is System.Windows.Controls.Primitives.DataGridRowHeader && FindRow(d) is { } hr)
+            {
+                if (!hr.IsSelected) { grid.UnselectAllCells(); grid.SelectedItems.Clear(); hr.IsSelected = true; }
+                return;
+            }
+
+            if (d is DataGridCell cell)
+            {
+                var info = new DataGridCellInfo(cell);
+                if (!grid.SelectedCells.Contains(info)) { grid.UnselectAllCells(); grid.SelectedCells.Add(info); }
+                return;
+            }
+        }
+    }
+
+    private static DataGridRow? FindRow(DependencyObject? d)
+    {
+        for (; d is not null; d = VisualTreeHelper.GetParent(d))
+            if (d is DataGridRow r) return r;
+        return null;
+    }
+
+    /// <summary>Rows touched by the selection (whole rows or any selected cell), in display order.</summary>
+    public static List<DataRowView> SelectedRowViews(DataGrid grid)
+    {
+        var set = new HashSet<object>(grid.SelectedItems.Cast<object>());
+        foreach (var c in grid.SelectedCells)
+            if (c.Item is not null) set.Add(c.Item);
+        return grid.Items.Cast<object>().Where(set.Contains).OfType<DataRowView>().ToList();
+    }
+
+    /// <summary>Selects one row's first cell (used after inserting or duplicating rows).</summary>
+    public static void SelectOnly(DataGrid grid, DataRowView view)
+    {
+        grid.UnselectAllCells();
+        if (grid.Columns.Count > 0) grid.SelectedCells.Add(new DataGridCellInfo(view, grid.Columns[0]));
+        grid.ScrollIntoView(view);
+    }
+
+    private static readonly HashSet<string> NumericTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "int", "integer", "bigint", "smallint", "tinyint", "decimal", "numeric", "float", "real", "double", "money", "smallmoney", "bit",
+        "unsigned int", "unsigned bigint", "unsigned smallint", "unsigned tinyint"
+    };
+
+    private static readonly HashSet<string> BinaryTypes = new(StringComparer.OrdinalIgnoreCase)
+        { "binary", "varbinary", "image", "long binary", "timestamp", "rowversion", "varbit", "bit varying", "long varbit" };
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataGrid, Dictionary<string, string>> ColumnTypes = new();
+
+    /// <summary>Records each grid column's SQL type so copied text can quote strings and dates.</summary>
+    public static void SetColumnTypes(DataGrid grid, IEnumerable<(string Column, string SqlType)> types) =>
+        ColumnTypes.AddOrUpdate(grid, types.GroupBy(t => t.Column).ToDictionary(g => g.Key, g => g.First().SqlType));
+
+    private static string? TypeOf(DataGrid grid, string column) =>
+        ColumnTypes.TryGetValue(grid, out var d) && d.TryGetValue(column, out var t) ? t : null;
+
+    /// <summary>One cell as a SQL-style literal: NULL, bare numbers/binary, everything else single-quoted.</summary>
+    public static string Literal(string? text, string? sqlType)
+    {
+        if (text is null || text == QueryTab.NullText) return "NULL";
+        var t = sqlType?.Trim();
+        if (t is not null && NumericTypes.Contains(t))
+            return t.Equals("bit", StringComparison.OrdinalIgnoreCase) ? (text.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : text.Equals("False", StringComparison.OrdinalIgnoreCase) ? "0" : text) : text;
+        if (t is not null && BinaryTypes.Contains(t)) return text;
+        if (t is null && double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)) return text;
+        return "'" + text.Replace("'", "''") + "'";
+    }
+
+    /// <summary>Exactly the selected cells: one line per row, comma-separated in display order, strings single-quoted.</summary>
+    public static string CopyCells(DataGrid grid)
+    {
+        var rows = grid.SelectedCells.Where(c => c.Item is DataRowView && c.Column is not null)
+            .GroupBy(c => grid.Items.IndexOf(c.Item)).OrderBy(g => g.Key);
+        return string.Join(Environment.NewLine, rows.Select(g =>
+            string.Join(',', g.OrderBy(c => c.Column.DisplayIndex).Select(c =>
+            {
+                var name = c.Column.SortMemberPath;
+                return Literal(((DataRowView)c.Item)[name] as string, TypeOf(grid, name));
+            }))));
+    }
+
+    public static string CopyRows(DataGrid grid, bool withHeaders)
+    {
+        var cols = grid.Columns.OrderBy(c => c.DisplayIndex).Select(c => c.SortMemberPath).Where(n => !string.IsNullOrEmpty(n)).ToList();
+        var lines = new List<string>();
+        if (withHeaders) lines.Add(string.Join(',', cols));
+        lines.AddRange(SelectedRowViews(grid).Select(v => string.Join(',', cols.Select(c => Literal(v[c] as string, TypeOf(grid, c))))));
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>Ctrl+C / Ctrl+Insert copy the selected cells in the same comma-delimited, quoted format as the menu.</summary>
+    public static void AttachCopyKey(DataGrid grid) =>
+        grid.PreviewKeyDown += (_, e) =>
+        {
+            var copy = (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.C or Key.Insert);
+            if (!copy || e.OriginalSource is TextBox || grid.SelectedCells.Count == 0) return;
+            e.Handled = true;
+            SetClipboard(CopyCells(grid));
+        };
+
+    public static void SetClipboard(string text)
+    {
+        if (text.Length == 0) return;
+        try { Clipboard.SetText(text); }
+        catch (System.Runtime.InteropServices.ExternalException) { }
+    }
+
+    public static MenuItem CopyCellsItem(DataGrid grid) =>
+        MakeItem("Copy Cell(s)", grid.SelectedCells.Count > 0, () => SetClipboard(CopyCells(grid)));
+
+    public static IEnumerable<Control> CopyItems(DataGrid grid)
+    {
+        yield return CopyCellsItem(grid);
+        yield return MakeItem("Copy Row(s)", SelectedRowViews(grid).Count > 0, () => SetClipboard(CopyRows(grid, false)));
+        yield return MakeItem("Copy Row(s) with Headers", SelectedRowViews(grid).Count > 0, () => SetClipboard(CopyRows(grid, true)));
+    }
+
+    private static MenuItem MakeItem(string header, bool enabled, Action run)
+    {
+        var mi = new MenuItem { Header = header, IsEnabled = enabled };
+        mi.Click += (_, _) => run();
+        return mi;
+    }
+
+    /// <summary>Right-click menu for the read-only grids.</summary>
+    public static void AttachReadOnlyMenu(DataGrid grid)
+    {
+        grid.PreviewMouseRightButtonDown += (_, e) => SelectAt(grid, e.OriginalSource);
+        grid.PreviewMouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            var menu = new ContextMenu { PlacementTarget = grid };
+            foreach (var item in CopyItems(grid)) menu.Items.Add(item);
+            menu.IsOpen = true;
+        };
+    }
+}

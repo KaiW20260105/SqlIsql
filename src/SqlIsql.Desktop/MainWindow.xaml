@@ -1,0 +1,94 @@
+<Window x:Class="SqlIsql.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SqlIsql" Icon="app.ico" Width="1100" Height="750" MinWidth="700" MinHeight="450"
+        Closing="Window_Closing">
+    <DockPanel>
+        <Menu x:Name="MainMenu" DockPanel.Dock="Top">
+            <MenuItem Header="_File">
+                <MenuItem Header="_New Query Tab" InputGestureText="Ctrl+T" Click="MenuNewTab_Click" />
+                <MenuItem Header="_Open Script..." InputGestureText="Ctrl+O" Click="OpenScript_Click" />
+                <MenuItem Header="_Save Script" InputGestureText="Ctrl+S" Click="SaveScript_Click" />
+                <MenuItem Header="Save Script _As..." Click="SaveScriptAs_Click" />
+                <Separator />
+                <MenuItem Header="_Import CSV into Script..." Click="ImportCsv_Click" />
+                <MenuItem Header="Export Results to _CSV..." Click="ExportCsv_Click" />
+                <MenuItem Header="Export Results to _Excel..." Click="ExportExcel_Click" />
+                <Separator />
+                <MenuItem Header="C_lose Tab" Click="MenuCloseTab_Click" />
+                <Separator />
+                <MenuItem Header="E_xit" Click="MenuExit_Click" />
+            </MenuItem>
+            <MenuItem Header="_Connection">
+                                <MenuItem x:Name="MenuConnect" Header="_Connect..." InputGestureText="F11" Click="Connect_Click" />
+                                <MenuItem x:Name="MenuDisconnect" Header="_Disconnect" InputGestureText="F12" Click="Disconnect_Click" />
+                <Separator />
+                <MenuItem Header="Connection _History..." Click="History_Click" />
+            </MenuItem>
+            <MenuItem Header="_Query">
+                <MenuItem Header="_Execute All" InputGestureText="F5" Click="Execute_Click" />
+                <MenuItem Header="Run _Selected" InputGestureText="F9" Click="ExecuteSelected_Click" />
+                <MenuItem Header="C_ancel" Click="Cancel_Click" />
+                <MenuItem Header="_Lookup Table Name..." InputGestureText="F7" Click="LookupTable_Click" />
+                <MenuItem Header="Lookup _Procedure Name..." InputGestureText="F8" Click="LookupProcedure_Click" />
+                <Separator />
+                <MenuItem Header="_Commit" InputGestureText="Ctrl+Shift+C" Click="Commit_Click" />
+                                <MenuItem Header="_Rollback" InputGestureText="Ctrl+Shift+R" Click="Rollback_Click" />
+            </MenuItem>
+            <MenuItem Header="_View">
+                <MenuItem Header="_Fonts..." Click="Fonts_Click" />
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="_Help" InputGestureText="F1" Click="MenuHelp_Click" />
+                <MenuItem Header="_About" Click="MenuAbout_Click" />
+            </MenuItem>
+        </Menu>
+        <Border x:Name="ToolbarBorder" DockPanel.Dock="Top" Padding="4" BorderThickness="0,0,0,1" BorderBrush="{x:Static SystemColors.ControlDarkBrush}" Background="{x:Static SystemColors.ControlBrush}">
+            <WrapPanel VerticalAlignment="Center">
+                <WrapPanel.Resources>
+                    <Style TargetType="Button">
+                        <Setter Property="Padding" Value="10,3" />
+                        <Setter Property="Margin" Value="2" />
+                        <Setter Property="MinWidth" Value="70" />
+                    </Style>
+                </WrapPanel.Resources>
+                <Button x:Name="ConnectButton" Content="Connect..." Click="Connect_Click" ToolTip="Connect the current tab (F11)" />
+                <Button x:Name="DisconnectButton" Content="Disconnect" Click="Disconnect_Click" ToolTip="Disconnect the current tab (F12)" />
+                <Border Width="1" Margin="6,2" Background="{x:Static SystemColors.ControlDarkBrush}" />
+                <Button x:Name="ExecuteButton" Content="Execute (F5)" ToolTip="Run everything in the editor" Click="Execute_Click" />
+                <Button x:Name="ExecuteSelectedButton" Content="Run Selected (F9)" ToolTip="Run only the selected text" Click="ExecuteSelected_Click" />
+                <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" IsEnabled="False" />
+                <Border Width="1" Margin="6,2" Background="{x:Static SystemColors.ControlDarkBrush}" />
+                <Button Content="Commit" Click="Commit_Click" />
+                <Button Content="Rollback" Click="Rollback_Click" />
+                <Border Width="1" Margin="6,2" Background="{x:Static SystemColors.ControlDarkBrush}" />
+                <Label Content="Database:" VerticalAlignment="Center" />
+                <ComboBox x:Name="DbBox" Width="160" Margin="2" IsEnabled="False" VerticalContentAlignment="Center"
+                          ToolTip="SQL Server database for this tab (default Nexxsys, otherwise master)"
+                          DropDownOpened="DbBox_DropDownOpened" SelectionChanged="DbBox_SelectionChanged" />
+                <Border Width="1" Margin="6,2" Background="{x:Static SystemColors.ControlDarkBrush}" />
+                <Label Content="Row limit:" VerticalAlignment="Center" />
+                <ComboBox x:Name="RowLimitBox" Width="100" Margin="2" IsEditable="True" VerticalContentAlignment="Center"
+                          ToolTip="Pick a value or type any positive number, or 'Unlimited'">
+                    <ComboBoxItem Content="100" />
+                    <ComboBoxItem Content="500" />
+                    <ComboBoxItem Content="1000" />
+                    <ComboBoxItem Content="5000" />
+                    <ComboBoxItem Content="Unlimited" />
+                </ComboBox>
+            </WrapPanel>
+        </Border>
+        <StatusBar x:Name="MainStatusBar" DockPanel.Dock="Bottom">
+            <StatusBarItem x:Name="PidBadge" Visibility="Collapsed">
+                <TextBlock x:Name="PidBadgeText" FontWeight="Bold" Foreground="#C62828" />
+            </StatusBarItem>
+            <Separator x:Name="PidSeparator" Visibility="Collapsed" />
+            <StatusBarItem><TextBlock x:Name="ConnectionStatus" Text="Not connected" /></StatusBarItem>
+            <Separator />
+            <StatusBarItem><TextBlock x:Name="TransactionStatus" Text="No transaction" /></StatusBarItem>
+            <Separator />
+            <StatusBarItem><TextBlock x:Name="ExecutionStatus" Text="Ready" /></StatusBarItem>
+        </StatusBar>
+        <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged" />
+    </DockPanel>
+</Window>

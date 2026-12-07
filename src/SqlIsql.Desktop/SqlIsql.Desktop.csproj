@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>SqlIsql</AssemblyName>
+    <RootNamespace>SqlIsql.Desktop</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- Every build gets a new version: Major.Minor.DaysSince2026-01-01.MinuteOfDay -->
+    <VersionMajorMinor>1.0</VersionMajorMinor>
+    <BuildDays>$([System.Math]::Floor($([System.DateTime]::Now.Subtract($([System.DateTime]::new(2026,1,1))).TotalDays)))</BuildDays>
+    <BuildMinutes>$([System.Convert]::ToInt32($([System.DateTime]::Now.TimeOfDay.TotalMinutes)))</BuildMinutes>
+    <Version>$(VersionMajorMinor).$(BuildDays).$(BuildMinutes)</Version>
+    <InformationalVersion>$(Version) (built $([System.DateTime]::Now.ToString('yyyy-MM-dd HH:mm')))</InformationalVersion>
+  </PropertyGroup>
+  <!-- Standalone single-file settings apply only to "dotnet publish" so the test project can still reference this one. -->
+  <PropertyGroup Condition="'$(_IsPublishing)' == 'true'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="app.ico" />
+    <Resource Include="Images\*.png" />
+    <EmbeddedResource Include="Help.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SqlIsql.Core\SqlIsql.Core.csproj" />
+    <ProjectReference Include="..\SqlIsql.Connections\SqlIsql.Connections.csproj" />
+    <ProjectReference Include="..\SqlIsql.Execution\SqlIsql.Execution.csproj" />
+    <ProjectReference Include="..\SqlIsql.Transactions\SqlIsql.Transactions.csproj" />
+    <ProjectReference Include="..\SqlIsql.GridEngine\SqlIsql.GridEngine.csproj" />
+    <ProjectReference Include="..\SqlIsql.History\SqlIsql.History.csproj" />
+    <ProjectReference Include="..\SqlIsql.SqlAnywhere\SqlIsql.SqlAnywhere.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SqlIsql.Desktop.Tests" />
+    <PackageReference Include="AvalonEdit" />
+  </ItemGroup>
+</Project>
+

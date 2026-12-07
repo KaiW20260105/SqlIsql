@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SqlIsql.Connections\SqlIsql.Connections.csproj" />
+  </ItemGroup>
+</Project>

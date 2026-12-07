@@ -1,0 +1,83 @@
+# SqlIsql Help
+SqlIsql is a query tool for SQL Server and SQL Anywhere / Sybase ASA. It is not production-ready: test against a non-production database first.
+Press F1 at any time to open this help.
+
+# Quick start
+- Click Connect... (or Connection > Connect...), choose the database type, enter the server and login, then click Connect.
+- Type SQL in the editor. Press F5 to run everything, or select some text and press F9 to run only that.
+- Results appear below the editor. Nothing you change is permanent until you click Commit.
+
+# Keyboard shortcuts
+- F1 - this help
+- F5 - run all the SQL in the editor
+- F9 - run only the selected text (a message appears if nothing is selected)
+- F11 - connect
+- F12 - disconnect
+- Ctrl+T - new query tab
+- Ctrl+O - open a script file
+- Ctrl+S - save the script
+- Ctrl+Shift+C - commit (plain Ctrl+C stays Copy)
+- Ctrl+Shift+R - rollback
+- Ctrl+mouse wheel - zoom the editor or the results font
+
+# Connecting
+- SQL Server: enter the server (host or host\instance), optional database, and Windows or SQL Server authentication. If you leave the database blank, the tab uses Nexxsys when it exists, otherwise master. Use the Database list in the toolbar to switch a tab to another database at any time (the same as running USE).
+- SQL Anywhere / Sybase ASA: use an ODBC data source name, a data source file, or a direct host (host / IP, optional server name and database name). A direct host needs the 64-bit SQL Anywhere ODBC driver installed.
+- Each tab has its own connection. A connected tab shows an icon: an orange lightning bolt for SQL Anywhere / Sybase, a red database for SQL Server.
+- To open another tab on the same database, drag a connected tab onto the + tab. The new tab connects automatically with the same login (it has its own, independent transaction).
+- Closing a tab disconnects it first. If there are uncommitted changes you are asked to Commit, Rollback or cancel.
+- Passwords are only remembered if you tick Remember password, and are encrypted for your Windows user.
+
+# Connect by Store PID
+- The Connect by Store PID... button in the Connect window appears only when a file named like "Store Exports - AllSystems.xlsx" is in the same folder as SqlIsql.exe.
+- It lists the active database servers (machine name contains SVR, Inactive is not Yes) from the "Rx Systems" sheet. Search by PID, store, server or IP.
+- When a tab is connected through Connect by Store PID, the PID is shown as a red badge in the toolbar, in the window title and as [PID nnnn] in the tab title. It follows the selected tab.
+- The database type (Sybase or MSSQL) is taken from the file, so you do not have to choose. For MSSQL the server is filled in as IP,57343 (for example 10.64.106.194,57343). If a server has several IP addresses, the one starting with 10.64 is used.
+- Selecting a store fills in the host; you still enter the user name and password. The file contains no credentials.
+
+# Connection history
+- Click History... (or Connection > Connection History...) to see every connection: connect and disconnect time, duration, OS user, database login, store PID (when you connected through Connect by Store PID), type, server and database.
+- "(not recorded)" means the application ended before the disconnect could be logged.
+- The history is stored per Windows user in %APPDATA%\SqlIsql\connection-history.jsonl. Passwords are never stored.
+
+# Transactions
+- Changes (INSERT, UPDATE, DELETE) are never committed automatically.
+- Use Commit and Rollback in the toolbar or the Query menu, or type COMMIT or ROLLBACK in the editor.
+- The status bar shows whether the current tab has a pending transaction.
+- Each tab's transaction is independent of the others.
+
+# Results
+- Line numbers are shown on the left. Click a line number to select the whole row; click or drag cells to select only some cells.
+- Ctrl+click and Shift+click extend the selection.
+- Right-click for Copy Cell(s), Copy Row(s) and Copy Row(s) with Headers.
+- The mouse wheel scrolls sideways when all rows fit on screen, and up and down when they do not.
+- Row limit (toolbar) caps how many rows are fetched. Pick a value, type a number, or choose Unlimited.
+
+# Editing data in the results grid
+- Results of a simple single-table SELECT with a primary key can be edited. Joins, DISTINCT, GROUP BY, UNION, views and tables without a key are read-only.
+- Double-click a cell to edit it. Right-click for Insert Row, Insert Multiple Rows, Duplicate, Delete, Revert, Set Cell to NULL (nullable columns) and Apply to Database. The Delete key marks the selected rows for deletion.
+- A database NULL is shown as (Null) in grey italics. An empty string is shown blank and the text NULL is shown as NULL, so they are different. For number and date columns, typing NULL, (Null) or nothing sets NULL; for text columns use Set Cell to NULL.
+- Edits are only pending in the grid until you choose Apply to Database. Show SQL displays the DML that Apply would run (values written inline) without executing anything, and has a Copy button. Applying runs them inside your open transaction and still does not commit; Commit or Rollback decides.
+- Row colours: yellow = modified, green = new, red = marked for deletion, blue = applied, orange = conflict (another user changed the row), dark red = failed.
+- Identity and read-only columns cannot be edited. Key columns of existing rows cannot be edited.
+
+# Scripts, export and import
+
+- File > Open Script (Ctrl+O) loads a .sql or .txt file into a new tab (or into the current tab if it is empty).
+- File > Save Script (Ctrl+S) and Save Script As write the editor text as UTF-8. A dot in the tab title marks unsaved changes; closing the tab or the app asks whether to save.
+- File > Export Results to CSV or Excel saves the result tab you have selected. The row limit applies, and grid edits not yet applied to the database are not included.
+- File > Import CSV into Script reads a CSV file and writes INSERT statements for the table you name into the editor. The header row must match the table's column names; up to 20,000 rows. Nothing runs until you press F5, and nothing is permanent until Commit.
+
+# Menus
+- File: New Query Tab, Close Tab, Exit.
+- Connection: Connect, Disconnect, Connection History.
+- Query: Execute All, Run Selected, Cancel, Commit, Rollback.
+- View: Fonts. Help: Help (F1), About.
+
+# Where things are stored
+- Settings: %APPDATA%\SqlIsql\settings.json (per Windows user).
+- Connection history: %APPDATA%\SqlIsql\connection-history.jsonl.
+
+# Known limitations
+- SQL Anywhere / Sybase features, including grid editing and direct host connections, have not been verified against a live server.
+- This is not production-ready software.
