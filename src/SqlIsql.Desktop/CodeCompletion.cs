@@ -112,7 +112,19 @@ public sealed partial class CodeCompletion
     {
         if (e.Text.Length != 1) return;
         var c = e.Text[0];
+        if (_window is not null) _tab.Editor.Dispatcher.BeginInvoke(new Action(CloseIfStale), System.Windows.Threading.DispatcherPriority.Background);
         if (char.IsLetterOrDigit(c) || c == '_' || c == '.') _ = ShowAsync(manual: false);
+    }
+
+    /// <summary>Closes the list once it has nothing left to offer, so no empty popup lingers while typing.</summary>
+    private void CloseIfStale()
+    {
+        if (_window is not { } w) return;
+        var empty = w.CompletionList.ListBox is { } lb && lb.Items.Count == 0;
+        var moved = Word() is not { } cur || cur.Start != w.StartOffset;
+        var exact = w.CompletionList.ListBox is { Items.Count: 1 } one
+            && one.Items[0] is ICompletionData d && Word() is { } cw && d.Text.Equals(cw.Prefix, StringComparison.OrdinalIgnoreCase);
+        if (empty || moved || exact) w.Close();
     }
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '@' or '#' or '$';

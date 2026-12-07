@@ -16,7 +16,8 @@ public sealed record GridContext(
     Func<Task> OnApplied,
     Func<bool> IsBusy,
     Action<string> Report,
-    Window Owner);
+    Window Owner,
+    Action<string, long, long>? RecordHistory = null);
 
 /// <summary>
 /// A result set that can be edited in place (when the grid engine proves it safe). Edits are staged in the UI
@@ -341,12 +342,16 @@ public sealed class EditableResultView : Grid, IGridEditView
     {
         if (_changes is null || !HasUnsavedEdits) return null;
         if (_ctx.IsBusy()) throw new InvalidOperationException("A query is still running on this tab.");
+        var script = _ctx.RecordHistory is null ? "" : SqlPreviewWindow.ForSqlServer(_svc.PreviewStatements());
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         var result = await _svc.ApplyAsync();
+        timer.Stop();
         Sync();
         await _ctx.OnApplied();
         if (result.Succeeded)
         {
             var n = result.Outcomes.Count(o => o.ResultingState == GridRowState.Applied);
+            _ctx.RecordHistory?.Invoke(script, timer.ElapsedMilliseconds, result.Outcomes.Sum(o => (long)o.AffectedRows));
             _ctx.Report($"{n} grid change(s) applied to the database - NOT committed. Use Commit or Rollback.");
         }
         else

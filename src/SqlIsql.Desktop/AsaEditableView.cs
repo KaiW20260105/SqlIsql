@@ -15,7 +15,7 @@ public interface IGridEditView
     void Discard();
 }
 
-public sealed record AsaGridContext(AsaSession Session, Func<Task> OnApplied, Func<bool> IsBusy, Action<string> Report, Window Owner);
+public sealed record AsaGridContext(AsaSession Session, Func<Task> OnApplied, Func<bool> IsBusy, Action<string> Report, Window Owner, Action<string, long, long>? RecordHistory = null);
 
 /// <summary>
 /// Editable result grid for SQL Anywhere / ASA tabs. Edits are staged in the grid (pending), sent with "Apply to Database"
@@ -404,9 +404,13 @@ public sealed class AsaEditableView : Grid, IGridEditView
         if (_ctx.IsBusy()) throw new InvalidOperationException("A query is still running on this tab.");
         var (statements, rowsByTag) = BuildStatements();
 
+        var script = _ctx.RecordHistory is null ? "" : SqlPreviewWindow.ForAsa(statements);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         var report = await _ctx.Session.ApplyGridAsync(statements);
+        timer.Stop();
         if (report.Succeeded)
         {
+            _ctx.RecordHistory?.Invoke(script, timer.ElapsedMilliseconds, report.AppliedCount);
             foreach (var row in rowsByTag)
             {
                 if (_deleted.Contains(row)) { RemoveRow(row); continue; }
