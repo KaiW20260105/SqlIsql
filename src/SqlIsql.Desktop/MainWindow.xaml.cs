@@ -79,6 +79,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        CodeCompletionItem.IsChecked = _settings.CodeCompletion;
         RowLimitBox.Text = _settings.RowLimit;
         ApplyAllFonts();
         _csFactory = new SqlServerConnectionStringFactory();
@@ -289,9 +290,16 @@ public partial class MainWindow : Window
         foreach (var t in Tabs.Items.OfType<QueryTab>()) t.ApplyAutoRowHeight();
     }
 
+    private void CodeCompletion_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.CodeCompletion = ((MenuItem)sender).IsChecked;
+        _settings.Save();
+    }
+
     private QueryTab AddTab()
     {
         var tab = new QueryTab(++_tabCounter);
+        tab.Completion = new CodeCompletion(tab, () => _settings.CodeCompletion);
         tab.ApplyFonts(_settings);
         tab.ZoomRequested += (editor, delta) => ZoomFont(editor, delta);
         tab.ScriptModifiedChanged += () => UpdateTabHeader(tab);
@@ -836,6 +844,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (tab.Completion is { } completion) await completion.WhenIdle;
         if (tab.Running is not null) return;
         if (!ValidateRowLimit()) return;
         _settings.RowLimit = RowLimitBox.Text;
@@ -868,6 +877,7 @@ public partial class MainWindow : Window
         {
             tab.Running.Dispose();
             tab.Running = null;
+            tab.Completion?.MarkStale(sql);
             CancelButton.IsEnabled = false;
             ExecuteButton.IsEnabled = true;
             RefreshStatus();
@@ -876,6 +886,7 @@ public partial class MainWindow : Window
 
     private async Task ExecuteAsaAsync(QueryTab tab, AsaSession asa, bool selectedOnly, bool rerun = false)
     {
+        if (tab.Completion is { } cc) await cc.WhenIdle;
         if (tab.Running is not null) return;
         if (!ValidateRowLimit()) return;
         _settings.RowLimit = RowLimitBox.Text;
@@ -914,6 +925,7 @@ public partial class MainWindow : Window
         {
             tab.Running.Dispose();
             tab.Running = null;
+            tab.Completion?.MarkStale(sql);
             CancelButton.IsEnabled = false;
             ExecuteButton.IsEnabled = true;
             RefreshStatus();

@@ -41,6 +41,8 @@ public sealed class UserSettings
 
     /// <summary>How many days of (unshared) SQL history to keep; older entries are removed at startup.</summary>
     public int HistoryRetentionDays { get; set; } = 60;
+    /// <summary>Show table/view/procedure/function name hints while typing.</summary>
+    public bool CodeCompletion { get; set; } = true;
 
     public const double MinFontSize = 6;
     public const double MaxFontSize = 72;

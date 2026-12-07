@@ -22,6 +22,7 @@ public sealed class QueryTab : TabItem
     };
 
     public TabControl ResultTabs { get; } = new();
+    public CodeCompletion? Completion { get; set; }
     public ISqlSession? Session { get; set; }
     public SqlIsql.SqlAnywhere.AsaSession? Asa { get; set; }
     public Guid? ConnectionLogId { get; set; }

@@ -39,6 +39,7 @@
             <MenuItem Header="_View">
                 <MenuItem Header="_Fonts..." Click="Fonts_Click" />
                 <MenuItem Header="_Auto Row Height" IsCheckable="True" IsChecked="False" Click="AutoRowHeight_Click" />
+                <MenuItem x:Name="CodeCompletionItem" Header="Code _Completion" IsCheckable="True" IsChecked="True" Click="CodeCompletion_Click" ToolTip="Hint table, view, procedure and function names while typing (Enter or Tab completes, Ctrl+Space forces the list)" />
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Help" InputGestureText="F1" Click="MenuHelp_Click" />
