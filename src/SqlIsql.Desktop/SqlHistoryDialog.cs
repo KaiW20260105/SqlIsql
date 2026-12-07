@@ -13,6 +13,9 @@ public sealed class SqlHistoryDialog : Window
         public string Mark => Entry.Shared ? "Shared" : "";
         public string Time => Entry.LastUsed.ToString("yyyy-MM-dd HH:mm");
         public string Connection => Entry.Label;
+        public string Duration => Entry.LastDurationMs is { } ms ? (ms >= 1000 ? $"{ms / 1000.0:0.##} s" : $"{ms} ms") : "";
+        public string Rows => Entry.LastRowsReturned is null && Entry.LastRowsAffected is null ? ""
+            : string.Join(", ", new[] { Entry.LastRowsReturned is > 0 ? $"{Entry.LastRowsReturned:N0} returned" : null, Entry.LastRowsAffected is > 0 ? $"{Entry.LastRowsAffected:N0} affected" : null }.Where(s => s is not null)) is { Length: > 0 } s2 ? s2 : "0";
         public string Text => string.Join(" ", Entry.Sql.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
         public bool IsShared => Entry.Shared;
     }
@@ -58,8 +61,10 @@ public sealed class SqlHistoryDialog : Window
         var grid = new GridView();
         grid.Columns.Add(new GridViewColumn { Header = "", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Mark)), Width = 60 });
         grid.Columns.Add(new GridViewColumn { Header = "Last used", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Time)), Width = 120 });
-        grid.Columns.Add(new GridViewColumn { Header = "Connection", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Connection)), Width = 150 });
-        grid.Columns.Add(new GridViewColumn { Header = "SQL", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Text)), Width = 440 });
+        grid.Columns.Add(new GridViewColumn { Header = "Connection", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Connection)), Width = 130 });
+        grid.Columns.Add(new GridViewColumn { Header = "Duration", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Duration)), Width = 70 });
+        grid.Columns.Add(new GridViewColumn { Header = "Rows", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Rows)), Width = 110 });
+        grid.Columns.Add(new GridViewColumn { Header = "SQL", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Text)), Width = 310 });
         _list.View = grid;
 
         var itemStyle = new Style(typeof(ListViewItem), _list.ItemContainerStyle);

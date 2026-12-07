@@ -62,6 +62,7 @@ public sealed class AsaEditableView : Grid, IGridEditView
         _ctx = ctx;
         _names = new string[rs.Columns.Count];
         _table.Columns.Add(StateCol, typeof(string));
+        _table.Columns.Add(GridHelper.ModCol, typeof(string));
         for (var c = 0; c < rs.Columns.Count; c++)
         {
             var n = string.IsNullOrEmpty(rs.Columns[c].Name) ? "(no name)" : rs.Columns[c].Name;
@@ -94,11 +95,12 @@ public sealed class AsaEditableView : Grid, IGridEditView
         };
         _grid.AutoGeneratingColumn += (_, e) =>
         {
-            if (e.PropertyName == StateCol) { e.Cancel = true; return; }
+            if (e.PropertyName is StateCol or GridHelper.ModCol) { e.Cancel = true; return; }
             e.Column.SortMemberPath = e.PropertyName;
             e.Column.Header = e.PropertyName.Replace("_", "__");
             e.Column.IsReadOnly = true;
             GridHelper.StyleNullCells(e.Column);
+            GridHelper.StyleModifiedCells(e.Column, e.PropertyName);
         };
         _grid.BeginningEdit += OnBeginningEdit;
         _grid.CellEditEnding += OnCellEditEnding;
@@ -192,6 +194,9 @@ public sealed class AsaEditableView : Grid, IGridEditView
                 : _new.Contains(row) ? (_applied.Contains(row) ? "Applied" : "New")
                 : IsModified(row) ? "Modified"
                 : _applied.Contains(row) ? "Applied" : "Clean";
+            row[GridHelper.ModCol] = !_new.Contains(row) && !_deleted.Contains(row) && _orig.TryGetValue(row, out var o)
+                ? GridHelper.ModList(_names.Where((n, i) => Text(row, n) != o[i]))
+                : "";
         }
         finally { _syncing = false; }
         UpdateUi();
@@ -233,8 +238,12 @@ public sealed class AsaEditableView : Grid, IGridEditView
     {
         if (_syncing || e.EditAction != DataGridEditAction.Commit || e.Row.Item is not DataRowView v) return;
         var row = v.Row;
-        // The DataTable receives the typed text after this event; update the row colour once it has.
-        Dispatcher.BeginInvoke(new Action(() => Refresh(row)));
+        // The DataTable receives the typed text after this event; end the row edit so bindings refresh, then update the row colour.
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _grid.CommitEdit(DataGridEditingUnit.Row, true);
+            Refresh(row);
+        }));
     }
 
     private void OnKeyDown(object sender, KeyEventArgs e)

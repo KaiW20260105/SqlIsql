@@ -51,6 +51,35 @@ internal static class GridHelper
 
     private static Style? _singleLineStyle;
 
+    /// <summary>Hidden per-row column listing the edited cells so modified fields can be drawn in dark blue.</summary>
+    public const string ModCol = "__mod";
+
+    public static string ModKey(string columnName) => "\u0001" + columnName + "\u0001";
+
+    public static string ModList(IEnumerable<string> columnNames) => string.Concat(columnNames.Select(ModKey));
+
+    private sealed class ContainsConverter : System.Windows.Data.IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            value is string s && parameter is string p && s.Contains(p, StringComparison.Ordinal);
+
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
+    }
+
+    /// <summary>Draws the cell's text in dark blue while that field has an unsaved edit.</summary>
+    public static void StyleModifiedCells(DataGridColumn column, string columnName)
+    {
+        var style = new Style(typeof(DataGridCell), Application.Current?.TryFindResource(typeof(DataGridCell)) as Style);
+        var t = new MultiDataTrigger();
+        t.Conditions.Add(new Condition(new System.Windows.Data.Binding("[" + ModCol + "]") { Converter = new ContainsConverter(), ConverterParameter = ModKey(columnName) }, true));
+        t.Conditions.Add(new Condition(new System.Windows.Data.Binding("IsSelected") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.Self) }, false));
+        t.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(EditColors.ModifiedFieldKey)));
+        t.Setters.Add(new Setter(Control.FontWeightProperty, new DynamicResourceExtension(EditColors.ModifiedWeightKey)));
+        t.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+        style.Triggers.Add(t);
+        column.CellStyle = style;
+    }
+
     // Caps a cell at one text line so values containing line breaks don't make rows taller.
     private sealed class LineHeightConverter : System.Windows.Data.IMultiValueConverter
     {

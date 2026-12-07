@@ -74,6 +74,7 @@ public sealed class EditableResultView : Grid, IGridEditView
 
         _table.Columns.Add(KeyCol, typeof(int));
         _table.Columns.Add(StateCol, typeof(string));
+        _table.Columns.Add(GridHelper.ModCol, typeof(string));
         for (var c = 0; c < rs.Columns.Count; c++)
         {
             _names[c] = Unique(rs.Columns[c].Name);
@@ -179,8 +180,14 @@ public sealed class EditableResultView : Grid, IGridEditView
             t.Setters.Add(new Setter(BackgroundProperty, new SolidColorBrush(color)));
             style.Triggers.Add(t);
         }
-        Add("Modified", Color.FromRgb(255, 248, 190));
-        Add("New", Color.FromRgb(214, 245, 214));
+        void AddDynamic(string state, string key)
+        {
+            var t = new DataTrigger { Binding = new System.Windows.Data.Binding("[" + StateCol + "]"), Value = state };
+            t.Setters.Add(new Setter(BackgroundProperty, new DynamicResourceExtension(key)));
+            style.Triggers.Add(t);
+        }
+        AddDynamic("Modified", EditColors.ModifiedRowKey);
+        AddDynamic("New", EditColors.NewRowKey);
         Add("PendingDelete", Color.FromRgb(250, 214, 214));
         Add("Applied", Color.FromRgb(214, 232, 250));
         Add("Conflict", Color.FromRgb(255, 214, 160));
@@ -190,11 +197,12 @@ public sealed class EditableResultView : Grid, IGridEditView
 
     private void OnAutoGeneratingColumn(object? sender, DataGridAutoGeneratingColumnEventArgs e)
     {
-        if (e.PropertyName is KeyCol or StateCol) { e.Cancel = true; return; }
+        if (e.PropertyName is KeyCol or StateCol or GridHelper.ModCol) { e.Cancel = true; return; }
         e.Column.SortMemberPath = e.PropertyName;
         e.Column.Header = e.PropertyName.Replace("_", "__");
         e.Column.IsReadOnly = !(_editableColumns is not null && _ordinalByName.TryGetValue(e.PropertyName, out var o) && _editableColumns.Contains(o));
         GridHelper.StyleNullCells(e.Column);
+        GridHelper.StyleModifiedCells(e.Column, e.PropertyName);
     }
 
     private void OnBeginningEdit(object? sender, DataGridBeginningEditEventArgs e)
@@ -213,7 +221,11 @@ public sealed class EditableResultView : Grid, IGridEditView
         var key = (int)drv[KeyCol];
         var text = (e.EditingElement as TextBox)?.Text ?? "";
         // Let WPF finish the edit first, then replace the typed text by the engine's normalised value (or restore it on error).
-        Dispatcher.BeginInvoke(new Action(() => CommitCell(key, ordinal, text)));
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _grid.CommitEdit(DataGridEditingUnit.Row, true);
+            CommitCell(key, ordinal, text);
+        }));
     }
 
     private void CommitCell(int key, int ordinal, string text)
@@ -275,6 +287,9 @@ public sealed class EditableResultView : Grid, IGridEditView
                 }
 
                 row[StateCol] = state == GridRowState.Clean ? "Clean" : state.ToString();
+                row[GridHelper.ModCol] = state == GridRowState.Modified
+                    ? GridHelper.ModList(_changes.GetCellChanges(key).Select(ch => _names[ch.ColumnOrdinal]))
+                    : "";
                 if (state == GridRowState.PendingDelete) _deleteRequested.Add(key);
                 else if (state != GridRowState.Applied) _deleteRequested.Remove(key);
                 if (state == GridRowState.Clean) _touched.Remove(key); else _touched.Add(key);

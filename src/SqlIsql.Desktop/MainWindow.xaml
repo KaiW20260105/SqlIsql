@@ -33,11 +33,12 @@
                 <MenuItem Header="Lookup _Procedure Name..." InputGestureText="F8" Click="LookupProcedure_Click" />
                 <MenuItem Header="SQL _History..." InputGestureText="F4" Click="SqlHistory_Click" />
                 <Separator />
-                <MenuItem Header="_Commit" InputGestureText="Ctrl+Shift+C" Click="Commit_Click" />
-                                <MenuItem Header="_Rollback" InputGestureText="Ctrl+Shift+R" Click="Rollback_Click" />
+                <MenuItem x:Name="CommitItem" IsEnabled="False" Header="_Commit" InputGestureText="Ctrl+Shift+C" Click="Commit_Click" />
+                                <MenuItem x:Name="RollbackItem" IsEnabled="False" Header="_Rollback" InputGestureText="Ctrl+Shift+R" Click="Rollback_Click" />
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Header="_Fonts..." Click="Fonts_Click" />
+                <MenuItem Header="Edit _Colors..." Click="EditColors_Click" />
                 <MenuItem Header="_Auto Row Height" IsCheckable="True" IsChecked="False" Click="AutoRowHeight_Click" />
                 <MenuItem x:Name="CodeCompletionItem" Header="Code _Completion" IsCheckable="True" IsChecked="True" Click="CodeCompletion_Click" ToolTip="Hint table, view, procedure and function names while typing (Enter or Tab completes, Ctrl+Space forces the list)" />
             </MenuItem>
@@ -62,8 +63,8 @@
                 <Button x:Name="ExecuteSelectedButton" Content="Run Selected (F9)" ToolTip="Run only the selected text" Click="ExecuteSelected_Click" />
                 <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" IsEnabled="False" />
                 <Border Width="1" Margin="6,2" Background="{x:Static SystemColors.ControlDarkBrush}" />
-                <Button Content="Commit" Click="Commit_Click" />
-                <Button Content="Rollback" Click="Rollback_Click" />
+                <Button x:Name="CommitButton" IsEnabled="False" Content="Commit" Click="Commit_Click" />
+                <Button x:Name="RollbackButton" IsEnabled="False" Content="Rollback" Click="Rollback_Click" />
                 <Border Width="1" Margin="6,2" Background="{x:Static SystemColors.ControlDarkBrush}" />
                 <Label Content="Database:" VerticalAlignment="Center" />
                 <ComboBox x:Name="DbBox" Width="160" Margin="2" IsEnabled="False" VerticalContentAlignment="Center"

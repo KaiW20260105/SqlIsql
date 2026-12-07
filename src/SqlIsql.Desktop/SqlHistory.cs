@@ -14,6 +14,10 @@ public sealed class SqlHistoryEntry
     public int Runs { get; set; } = 1;
     /// <summary>Shared entries show up for every connection.</summary>
     public bool Shared { get; set; }
+    /// <summary>Duration and row counts of the most recent run.</summary>
+    public long? LastDurationMs { get; set; }
+    public long? LastRowsReturned { get; set; }
+    public long? LastRowsAffected { get; set; }
 }
 
 /// <summary>Per-connection SQL history kept across sessions, with entries that can be shared with all connections.</summary>
@@ -37,10 +41,10 @@ public sealed class SqlHistory
         }
     }
 
-    public void Record(string key, string label, string sql)
+    public SqlHistoryEntry? Record(string key, string label, string sql)
     {
         sql = sql.Trim();
-        if (sql.Length == 0) return;
+        if (sql.Length == 0) return null;
         var existing = _items.FirstOrDefault(i => i.Key == key && i.Sql == sql);
         if (existing is not null)
         {
@@ -50,11 +54,22 @@ public sealed class SqlHistory
         }
         else
         {
-            _items.Add(new SqlHistoryEntry { Key = key, Label = label, Sql = sql });
+            existing = new SqlHistoryEntry { Key = key, Label = label, Sql = sql };
+            _items.Add(existing);
             var surplus = _items.Where(i => i.Key == key && !i.Shared).OrderByDescending(i => i.LastUsed).Skip(MaxPerConnection).ToList();
             foreach (var s in surplus) _items.Remove(s);
         }
 
+        Save();
+        return existing;
+    }
+
+    /// <summary>Stores how long the latest run took and how many rows it returned / affected.</summary>
+    public void SetStats(SqlHistoryEntry entry, long durationMs, long rowsReturned, long rowsAffected)
+    {
+        entry.LastDurationMs = durationMs;
+        entry.LastRowsReturned = rowsReturned;
+        entry.LastRowsAffected = rowsAffected;
         Save();
     }
 

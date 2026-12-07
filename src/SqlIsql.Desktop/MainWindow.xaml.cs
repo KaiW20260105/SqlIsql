@@ -79,6 +79,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        EditColors.Apply(_settings);
         CodeCompletionItem.IsChecked = _settings.CodeCompletion;
         RowLimitBox.Text = _settings.RowLimit;
         ApplyAllFonts();
@@ -284,6 +285,8 @@ public partial class MainWindow : Window
         if (new FontDialog(_settings) { Owner = this }.ShowDialog() == true) ApplyAllFonts();
     }
 
+    private void EditColors_Click(object sender, RoutedEventArgs e) => new EditColorsDialog(_settings) { Owner = this }.ShowDialog();
+
     private void AutoRowHeight_Click(object sender, RoutedEventArgs e)
     {
         GridHelper.AutoRowHeight = ((MenuItem)sender).IsChecked;
@@ -316,6 +319,19 @@ public partial class MainWindow : Window
 
     private void EnableTabDrag(QueryTab tab)
     {
+        tab.AllowDrop = true;
+        tab.DragOver += (_, e) =>
+        {
+            if (!e.Data.GetDataPresent(typeof(QueryTab))) return;
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+        };
+        tab.Drop += (_, e) =>
+        {
+            if (!e.Data.GetDataPresent(typeof(QueryTab)) || e.Data.GetData(typeof(QueryTab)) is not QueryTab src || src == tab) return;
+            e.Handled = true;
+            MoveTab(src, tab);
+        };
         Point? start = null;
         var header = (StackPanel)tab.Header;
         header.PreviewMouseLeftButtonDown += (_, e) => start = e.OriginalSource is DependencyObject d && d is not Button && !IsInsideButton(d) ? e.GetPosition(this) : null;
@@ -326,8 +342,25 @@ public partial class MainWindow : Window
             var p = e.GetPosition(this);
             if (Math.Abs(p.X - s.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(p.Y - s.Y) < SystemParameters.MinimumVerticalDragDistance) return;
             start = null;
-            DragDrop.DoDragDrop(header, new DataObject(typeof(QueryTab), tab), DragDropEffects.Copy);
+            DragDrop.DoDragDrop(header, new DataObject(typeof(QueryTab), tab), DragDropEffects.Copy | DragDropEffects.Move);
         };
+    }
+
+    /// <summary>Moves <paramref name="src"/> to where <paramref name="target"/> is; the "+" tab always stays last.</summary>
+    private void MoveTab(QueryTab src, QueryTab target)
+    {
+        var from = Tabs.Items.IndexOf(src);
+        var to = Tabs.Items.IndexOf(target);
+        if (from < 0 || to < 0 || from == to) return;
+        var selected = Tabs.SelectedItem;
+        _suppressPlus = true;
+        try
+        {
+            Tabs.Items.Remove(src);
+            Tabs.Items.Insert(Math.Min(to, Tabs.Items.Count - 1), src);
+            Tabs.SelectedItem = src == selected || selected is not QueryTab ? src : selected;
+        }
+        finally { _suppressPlus = false; }
     }
 
     private static bool IsInsideButton(DependencyObject d)
@@ -411,12 +444,37 @@ public partial class MainWindow : Window
         }
     }
 
+    private static readonly string[] TabPalette =
+    [
+        "#CFE8FF", "#D6F5D6", "#FFE5C2", "#EBD9FF", "#FFD9E4", "#D3F3F0", "#FFF6B8", "#E1E8C9", "#FFD6CC", "#D9DDF7", "#F0DCC8", "#DDEFD2"
+    ];
+    private readonly Dictionary<string, System.Windows.Media.Brush> _dbColors = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>One light colour per distinct database, so tabs on the same database always share a colour.</summary>
+    private System.Windows.Media.Brush TabBrushFor(string key)
+    {
+        if (_dbColors.TryGetValue(key, out var b)) return b;
+        var n = _dbColors.Count;
+        var baseColor = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(TabPalette[n % TabPalette.Length]);
+        // After the palette is used up, lighten the repeats slightly so they differ a little from the first round.
+        var round = n / TabPalette.Length;
+        byte Mix(byte c) => (byte)(c + (255 - c) * Math.Min(round, 3) / 6);
+        b = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(Mix(baseColor.R), Mix(baseColor.G), Mix(baseColor.B)));
+        b.Freeze();
+        _dbColors[key] = b;
+        return b;
+    }
+
     private void UpdateTabHeader(QueryTab tab)
     {
         var tx = tab.Session is null ? null : _transactions.Find(tab.Session.Id)?.State;
         tab.UpdateHeader(tx);
         if (tab.Header is StackPanel p && p.Children[0] is Image icon && p.Children[1] is TextBlock t)
         {
+            var colorKey = tab.Asa is not null ? "asa|" + tab.Asa.Info.DisplayName
+                : tab.Session is not null ? $"sql|{tab.Session.Profile.Server}|{tab.Session.CurrentDatabase}"
+                : null;
+            p.Background = colorKey is null ? System.Windows.Media.Brushes.Transparent : TabBrushFor(colorKey);
             // Sybase lightning bolt = SQL Anywhere / Sybase ASA, red database = SQL Server, no icon = not connected.
             icon.Source = tab.Asa is not null ? AsaIcon : tab.Session is not null ? SqlServerIcon : null;
             icon.Visibility = icon.Source is null ? Visibility.Collapsed : Visibility.Visible;
@@ -450,6 +508,24 @@ public partial class MainWindow : Window
 
     private Task LookupTableAsync() => LookupAsync(procedure: false);
 
+    /// <summary>The identifier touching the caret (before, inside or right after it), or empty.</summary>
+    private static string WordAtCaret(ICSharpCode.AvalonEdit.TextEditor editor)
+    {
+        static bool IsWord(char c) => char.IsLetterOrDigit(c) || c is '_' or '@' or '#' or '$' or '.';
+        var doc = editor.Document;
+        var line = doc.GetLineByOffset(editor.CaretOffset);
+        var text = doc.GetText(line.Offset, line.Length);
+        var pos = editor.CaretOffset - line.Offset;
+        int start = pos, end = pos;
+        while (start > 0 && IsWord(text[start - 1])) start--;
+        while (end < text.Length && IsWord(text[end])) end++;
+        var word = text[start..end];
+        if (word.Length == 0 || word.Trim('.').Length == 0) return "";
+        // Select the word so the chosen name replaces it.
+        editor.Select(line.Offset + start, end - start);
+        return word;
+    }
+
     private async Task LookupAsync(bool procedure)
     {
         if (Current is not { } tab || (tab.Session is null && tab.Asa is null))
@@ -462,6 +538,7 @@ public partial class MainWindow : Window
         try
         {
             var seed = tab.Editor.SelectedText.Trim();
+            if (seed.Length == 0) seed = WordAtCaret(tab.Editor);
             Func<string, System.Data.Common.DbCommand> create;
             bool isAsa;
             IReadOnlyList<string> dbs;
@@ -515,9 +592,13 @@ public partial class MainWindow : Window
         : tab.Session is { } s ? ($"SQL Server: {s.Profile.Server}", s.Profile.Server)
         : null;
 
-    private void RecordHistory(QueryTab tab, string sql)
+    private SqlHistoryEntry? RecordHistory(QueryTab tab, string sql) =>
+        HistoryKey(tab) is { } k ? _history.Record(k.Key, k.Label, sql) : null;
+
+    private void RecordHistoryStats(SqlHistoryEntry? entry, ExecutionResult result)
     {
-        if (HistoryKey(tab) is { } k) _history.Record(k.Key, k.Label, sql);
+        if (entry is null || result.WasCancelled) return;
+        _history.SetStats(entry, (long)result.Statistics.TotalDuration.TotalMilliseconds, result.Statistics.RowsReturned, result.Statistics.RowsAffected);
     }
 
     private void SqlHistory_Click(object sender, RoutedEventArgs e) => ShowSqlHistory();
@@ -605,6 +686,10 @@ public partial class MainWindow : Window
     private void RefreshStatus()
     {
         UpdateConnectButtons(Current);
+        var hasPending = Current is { } cur && (cur.Asa is { } a0
+            ? a0.HasPendingChanges
+            : cur.Session is { } s0 && _transactions.Find(s0.Id)?.State.IsPending == true);
+        CommitButton.IsEnabled = RollbackButton.IsEnabled = CommitItem.IsEnabled = RollbackItem.IsEnabled = hasPending;
         var pid = Current?.PidLabel;
         PidBadge.Visibility = pid is null ? Visibility.Collapsed : Visibility.Visible;
         PidSeparator.Visibility = PidBadge.Visibility;
@@ -854,7 +939,7 @@ public partial class MainWindow : Window
         if (!rerun && !ConfirmDiscardGridEdits(tab)) return;
         if (rerun) tab.DiscardGridEdits();
         tab.LastRun = (sql, scope);
-        if (!rerun) RecordHistory(tab, sql);
+        var histEntry = rerun ? null : RecordHistory(tab, sql);
 
         tab.Running = new CancellationTokenSource();
         CancelButton.IsEnabled = true;
@@ -864,6 +949,7 @@ public partial class MainWindow : Window
         try
         {
             var result = await _executor.ExecuteAsync(session, new ExecutionRequest(sql, scope, SelectedLimit()), null, tab.Running.Token);
+            RecordHistoryStats(histEntry, result);
             await _coordinator.OnBatchCompletedAsync(session, sql);
             tab.ShowResult(result, GridContextFor(tab, session));
             ExecutionStatus.Text = $"{(result.WasCancelled ? "Cancelled" : "Done")} in {result.Statistics.TotalDuration.TotalMilliseconds:N0} ms";
@@ -896,7 +982,7 @@ public partial class MainWindow : Window
         if (!rerun && !ConfirmDiscardGridEdits(tab)) return;
         if (rerun) tab.DiscardGridEdits();
         tab.LastRun = (sql, scope);
-        if (!rerun) RecordHistory(tab, sql);
+        var histEntry = rerun ? null : RecordHistory(tab, sql);
 
         tab.Running = new CancellationTokenSource();
         CancelButton.IsEnabled = true;
@@ -907,6 +993,7 @@ public partial class MainWindow : Window
         {
             var timer = System.Diagnostics.Stopwatch.StartNew();
             var result = await new AsaExecutor().ExecuteAsync(asa, new ExecutionRequest(sql, scope, SelectedLimit()), tab.Running.Token);
+            RecordHistoryStats(histEntry, result);
             var queryMs = timer.ElapsedMilliseconds;
             timer.Restart();
             tab.ShowResult(result, null, new AsaGridContext(asa,

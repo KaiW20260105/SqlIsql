@@ -51,6 +51,28 @@ public sealed partial class CodeCompletion
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_@#$]*$")]
     private static partial Regex PlainNameRegex();
 
+    [GeneratedRegex(@"--[^\r\n]*|/\*.*?\*/|'(?:[^']|'')*'", RegexOptions.Singleline)]
+    private static partial Regex NoiseRegex();
+
+    [GeneratedRegex(@"\b(from|join|into|update|table|view|exec|execute|call|procedure|proc|function|trigger|exists)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex ObjectKeywordRegex();
+
+    [GeneratedRegex(@"\b(select|from|where|group|order|having|join|on|set|values|union|into|update|using|and|or)\b", RegexOptions.IgnoreCase | RegexOptions.RightToLeft)]
+    private static partial Regex ClauseRegex();
+
+    /// <summary>True when the text before the word is a spot where a table, view, procedure or function name belongs (after FROM, JOIN, INTO, UPDATE, EXEC, ... or a comma in a FROM list).</summary>
+    private bool ExpectsObjectName(int wordStart)
+    {
+        var doc = _tab.Editor.Document;
+        var from = Math.Max(0, wordStart - 2000);
+        var before = NoiseRegex().Replace(doc.GetText(from, wordStart - from), " ").TrimEnd();
+        if (before.Length == 0) return false;
+        if (ObjectKeywordRegex().IsMatch(before)) return true;
+        if (before[^1] != ',') return false;
+        var m = ClauseRegex().Match(before);
+        return m.Success && m.Value.Equals("from", StringComparison.OrdinalIgnoreCase);
+    }
+
     private readonly QueryTab _tab;
     private readonly Func<bool> _enabled;
     private List<Obj>? _objects;
@@ -106,6 +128,7 @@ public sealed partial class CodeCompletion
         var (segStart, qualifier, prefix) = w;
         if (!manual && qualifier is null && prefix.Length < MinPrefix) return;
         if (qualifier is null && prefix.Length > 0 && char.IsDigit(prefix[0])) return;
+        if (!manual && qualifier is null && !ExpectsObjectName(segStart)) return;
 
         var matches = _objects!
             .Where(o => (qualifier is null || o.Schema.Equals(qualifier, StringComparison.OrdinalIgnoreCase))

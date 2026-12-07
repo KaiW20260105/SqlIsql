@@ -43,6 +43,11 @@ public sealed class UserSettings
     public int HistoryRetentionDays { get; set; } = 60;
     /// <summary>Show table/view/procedure/function name hints while typing.</summary>
     public bool CodeCompletion { get; set; } = true;
+    /// <summary>Colours (#RRGGBB or a colour name) for edited and new grid rows.</summary>
+    public string ModifiedRowColor { get; set; } = EditColors.DefaultModifiedRow;
+    public string ModifiedFieldColor { get; set; } = EditColors.DefaultModifiedField;
+    public string NewRowColor { get; set; } = EditColors.DefaultNewRow;
+    public bool ModifiedFieldBold { get; set; } = true;
 
     public const double MinFontSize = 6;
     public const double MaxFontSize = 72;
