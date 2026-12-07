@@ -89,7 +89,7 @@ public partial class MainWindow : Window
         _coordinator = new TransactionLifecycleCoordinator(_transactions, new TransactionStatementAnalyzer(),
             new CloseGuard(_transactions, new MessageBoxPrompt()));
 
-        CommandBindings.Add(new CommandBinding(ApplicationCommands.New, (_, _) => AddTab()));
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.New, (_, _) => NewBlankTab()));
         InputBindings.Add(new KeyBinding(ApplicationCommands.New, Key.T, ModifierKeys.Control));
         PreviewKeyDown += (_, e) =>
         {
@@ -227,7 +227,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void MenuNewTab_Click(object sender, RoutedEventArgs e) => AddTab();
+    private void MenuNewTab_Click(object sender, RoutedEventArgs e) => NewBlankTab();
+
+    /// <summary>A new empty tab offers the Connect window straight away.</summary>
+    private void NewBlankTab()
+    {
+        AddTab();
+        Dispatcher.BeginInvoke(new Action(() => Connect_Click(this, new RoutedEventArgs())), System.Windows.Threading.DispatcherPriority.Background);
+    }
 
     private async void MenuCloseTab_Click(object sender, RoutedEventArgs e)
     {
@@ -629,7 +636,7 @@ public partial class MainWindow : Window
         if (e.OriginalSource != Tabs) return;
         if (Tabs.SelectedItem == _plusTab && !_suppressPlus)
         {
-            AddTab();
+            NewBlankTab();
             return;
         }
 
