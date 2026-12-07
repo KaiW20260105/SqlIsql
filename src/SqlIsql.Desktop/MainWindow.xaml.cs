@@ -109,7 +109,15 @@ public partial class MainWindow : Window
         _plusTab.Drop += PlusTab_Drop;
         Tabs.Items.Add(_plusTab);
         AddTab();
+        ContentRendered += (_, _) =>
+        {
+            if (_startupConnectShown) return;
+            _startupConnectShown = true;
+            Connect_Click(this, new RoutedEventArgs());
+        };
     }
+
+    private bool _startupConnectShown;
 
     private QueryTab? Current => Tabs.SelectedItem as QueryTab;
 
@@ -634,6 +642,13 @@ public partial class MainWindow : Window
 
         UpdateTabHeader(tab);
         RefreshStatus();
+        FocusEditor(tab);
+    }
+
+    private void FocusEditor(QueryTab tab)
+    {
+        if (tab.Session is null && tab.Asa is null) return;
+        Dispatcher.BeginInvoke(new Action(() => { tab.Editor.Focus(); System.Windows.Input.Keyboard.Focus(tab.Editor.TextArea); }), System.Windows.Threading.DispatcherPriority.Input);
     }
 
     private async void Disconnect_Click(object sender, RoutedEventArgs e)
@@ -665,6 +680,7 @@ public partial class MainWindow : Window
 
         UpdateTabHeader(tab);
         RefreshStatus();
+        FocusEditor(tab);
     }
 
     private async Task<bool> ConfirmAsaCloseAsync(AsaSession asa)

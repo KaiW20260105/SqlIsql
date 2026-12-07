@@ -12,11 +12,11 @@ internal static class GridHelper
 {
     private static Style? _nullStyle;
 
-    /// <summary>Shows (Null) cells in grey italics so a database NULL is not mistaken for text.</summary>
     public static bool AutoRowHeight { get; set; }
 
     private static Style? _wrapStyle;
 
+    /// <summary>Shows (Null) cells in grey italics so a database NULL is not mistaken for text.</summary>
     public static void StyleNullCells(DataGridColumn column)
     {
         if (column is not DataGridTextColumn text) return;
@@ -45,6 +45,7 @@ internal static class GridHelper
             _singleLineStyle = single;
         }
 
+        text.MaxWidth = MaxColumnWidth;
         ApplyAutoHeight(text);
     }
 
@@ -63,8 +64,68 @@ internal static class GridHelper
     public static void ApplyAutoHeight(DataGridTextColumn column)
     {
         column.ElementStyle = AutoRowHeight ? _wrapStyle : _singleLineStyle;
-        column.MaxWidth = AutoRowHeight ? 400 : double.PositiveInfinity;
-        column.Width = DataGridLength.Auto;
+    }
+
+    public const double MaxColumnWidth = 400;
+
+    // Header text is a Run (a ContentElement, not a Visual), so VisualTreeHelper alone would throw.
+    private static DependencyObject? Parent(DependencyObject d) =>
+        d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
+            ? System.Windows.Media.VisualTreeHelper.GetParent(d)
+            : d is ContentElement ce ? ContentOperations.GetParent(ce) ?? LogicalTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+
+    /// <summary>
+    /// Lets the user drag a column header out of the header row (down into the editor) to drop the column name as text.
+    /// Horizontal drags inside the header row still reorder columns.
+    /// </summary>
+    private static void AttachHeaderDrag(DataGrid grid)
+    {
+        System.Windows.Controls.Primitives.DataGridColumnHeader? pressed = null;
+        Point start = default;
+
+        grid.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            pressed = null;
+            if (e.OriginalSource is not DependencyObject src) return;
+            for (var d = src; d is not null && d != grid; d = Parent(d))
+            {
+                if (d is System.Windows.Controls.Primitives.Thumb) return;
+                if (d is System.Windows.Controls.Primitives.DataGridColumnHeader h) { pressed = h; start = e.GetPosition(grid); return; }
+            }
+        };
+        grid.PreviewMouseLeftButtonUp += (_, _) => pressed = null;
+        grid.PreviewMouseMove += (_, e) =>
+        {
+            if (pressed is null) return;
+            if (e.LeftButton != System.Windows.Input.MouseButtonState.Pressed) { pressed = null; return; }
+            var pos = e.GetPosition(pressed);
+            var outside = pos.Y > pressed.ActualHeight + 6 || pos.Y < -6;
+            if (!outside || Math.Abs(e.GetPosition(grid).Y - start.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+            var column = pressed.Column;
+            pressed = null;
+            var name = column is null ? null : !string.IsNullOrEmpty(column.SortMemberPath) ? column.SortMemberPath : (column.Header as string)?.Replace("__", "_");
+            if (!string.IsNullOrEmpty(name)) DragDrop.DoDragDrop(grid, name, DragDropEffects.Copy);
+        };
+    }
+
+    /// <summary>Caps auto-sized columns at <see cref="MaxColumnWidth"/> on first display, then frees them so the user can resize.</summary>
+    private static void LimitColumnWidths(DataGrid grid)
+    {
+        void OnLoaded(object? s, RoutedEventArgs e)
+        {
+            grid.Loaded -= OnLoaded;
+            grid.Dispatcher.BeginInvoke(() =>
+            {
+                foreach (var c in grid.Columns)
+                {
+                    if (c.ActualWidth >= MaxColumnWidth - 0.5) c.Width = new DataGridLength(MaxColumnWidth);
+                    c.MaxWidth = double.PositiveInfinity;
+                }
+            }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+        }
+
+        grid.Loaded += OnLoaded;
     }
 
     /// <summary>Applies the current auto-height setting to the grid inside a result tab's content.</summary>
@@ -79,6 +140,8 @@ internal static class GridHelper
     public static void AttachRowNumbers(DataGrid grid)
     {
         AttachWheelScroll(grid);
+        AttachHeaderDrag(grid);
+        LimitColumnWidths(grid);
         grid.HeadersVisibility = DataGridHeadersVisibility.All;
         grid.RowHeaderWidth = double.NaN;
         var headerStyle = new Style(typeof(System.Windows.Controls.Primitives.DataGridRowHeader), grid.RowHeaderStyle);
