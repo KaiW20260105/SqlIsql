@@ -310,6 +310,16 @@ public partial class MainWindow : Window
     {
         var tab = new QueryTab(++_tabCounter);
         tab.Completion = new CodeCompletion(tab, () => _settings.CodeCompletion);
+        // After a drop (e.g. a result column header) leave the caret after the dropped text instead of selecting it.
+        tab.Editor.TextArea.AddHandler(UIElement.DropEvent, new DragEventHandler((_, _) =>
+            tab.Editor.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var end = tab.Editor.SelectionStart + tab.Editor.SelectionLength;
+                if (tab.Editor.SelectionLength == 0) return;
+                tab.Editor.Select(end, 0);
+                tab.Editor.CaretOffset = end;
+                tab.Editor.Focus();
+            }), System.Windows.Threading.DispatcherPriority.Input)), true);
         tab.ApplyFonts(_settings);
         tab.ZoomRequested += (editor, delta) => ZoomFont(editor, delta);
         tab.ScriptModifiedChanged += () => UpdateTabHeader(tab);
