@@ -214,6 +214,7 @@ public sealed class QueryTab : TabItem
     internal static string Format(object? v) => v switch
     {
         null or DBNull => NullText,
+        bool flag => flag ? "1" : "0",
         byte[] b => "0x" + Convert.ToHexString(b),
         DateTime d => d.ToString("yyyy-MM-dd HH:mm:ss.fff"),
         IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture),

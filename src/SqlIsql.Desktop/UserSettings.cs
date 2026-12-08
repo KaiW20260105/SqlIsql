@@ -41,9 +41,13 @@ public sealed class UserSettings
 
     /// <summary>How many days of (unshared) SQL history to keep; older entries are removed at startup.</summary>
     public int HistoryRetentionDays { get; set; } = 60;
+    /// <summary>Version of the app that last ran, used to show what changed since then.</summary>
+    public string? LastSeenVersion { get; set; }
     /// <summary>Show table/view/procedure/function name hints while typing.</summary>
     public bool CodeCompletion { get; set; } = true;
     /// <summary>Colours (#RRGGBB or a colour name) for edited and new grid rows.</summary>
+    /// <summary>Colour of the current parameter in the code completion parameter tip.</summary>
+    public string ParameterColor { get; set; } = EditColors.DefaultParameter;
     public string ModifiedRowColor { get; set; } = EditColors.DefaultModifiedRow;
     public string ModifiedFieldColor { get; set; } = EditColors.DefaultModifiedField;
     public string NewRowColor { get; set; } = EditColors.DefaultNewRow;

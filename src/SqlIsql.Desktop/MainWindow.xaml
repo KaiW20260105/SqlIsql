@@ -44,6 +44,7 @@
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Help" InputGestureText="F1" Click="MenuHelp_Click" />
+                <MenuItem Header="_What's New..." Click="MenuWhatsNew_Click" />
                 <MenuItem Header="_About" Click="MenuAbout_Click" />
             </MenuItem>
         </Menu>

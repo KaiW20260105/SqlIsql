@@ -1,0 +1,78 @@
+using System.Text.RegularExpressions;
+
+namespace SqlIsql.Desktop;
+
+/// <summary>User-facing release notes. Add a new entry (newest first) with the version that ships the change.</summary>
+public static class ChangeLog
+{
+    public sealed record Release(Version Version, string[] Items);
+
+    private static readonly Release[] Releases =
+    [
+        new(new Version(1, 0, 341, 830),
+        [
+            "Parameter tip lists one parameter per row; the current one is shown in red (color configurable in View > Edit Colors).",
+        ]),
+        new(new Version(1, 0, 341, 822),
+        [
+            "Code completion shows a procedure/function's parameters (name, type, OUT/OUTPUT) after you complete its name or type \"(\"; the current parameter is bold.",
+            "Completion list is wider so full object names fit.",
+            "Bit values show as 1 / 0 instead of True / False.",
+        ]),
+        new(new Version(1, 0, 341, 605),
+        [
+            "What's New window: after an update, shows what changed since the version you last used (Help > What's New).",
+            "Dropping a column header into the editor leaves the cursor after the text instead of selecting it.",
+        ]),
+        new(new Version(1, 0, 340, 1032),
+        [
+            "SQL History: new Shared column with icons (just me / all users) and default column widths.",
+            "Code completion closes its list when there is nothing left to offer.",
+        ]),
+        new(new Version(1, 0, 340, 1012),
+        [
+            "Changes made by editing the result grid are saved to SQL history.",
+            "Commit and Rollback are disabled when there is nothing to commit.",
+        ]),
+        new(new Version(1, 0, 340, 1006),
+        [
+            "Share SQL with all of your own connections or with every Windows user on the machine (SQL History > Share...).",
+            "SQL History records duration and rows returned/affected for each script.",
+        ]),
+        new(new Version(1, 0, 340, 914),
+        [
+            "Drag tabs to reorder them; the + tab always stays last.",
+            "Tabs are tinted by database; tabs on the same database share a color.",
+        ]),
+        new(new Version(1, 0, 340, 834),
+        [
+            "Edited rows are light pink with bold blue edited fields; new rows are light green. Changes show as soon as a field loses focus.",
+            "View > Edit Colors lets you pick these colors and fonts from a palette.",
+        ]),
+        new(new Version(1, 0, 340, 795),
+        [
+            "Code completion for table, view, procedure and function names (SQL Server and Sybase). Enter or Tab accepts; View > Code Completion turns it off.",
+            "F7 / F8 lookups start from the word at the cursor.",
+        ]),
+        new(new Version(1, 0, 340, 704),
+        [
+            "New application icon and an SQL Server tab icon.",
+            "SQL History (F4) per connection with a configurable retention period.",
+            "Auto Row Height option, column width limit, and drag a column header into the editor.",
+            "Faster Sybase result fetching.",
+        ]),
+    ];
+
+    public static Version? CurrentVersion()
+    {
+        var asm = System.Reflection.Assembly.GetExecutingAssembly();
+        var text = asm.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion;
+        var m = text is null ? null : Regex.Match(text, @"^\d+(\.\d+){1,3}");
+        return m is { Success: true } && Version.TryParse(m.Value, out var v) ? v : asm.GetName().Version;
+    }
+
+    /// <summary>Releases newer than <paramref name="last"/> (all of them when null) up to and including <paramref name="current"/>, newest first.</summary>
+    public static List<Release> Since(Version? last, Version current) =>
+        Releases.Where(r => (last is null || r.Version > last) && r.Version <= current).OrderByDescending(r => r.Version).ToList();
+}

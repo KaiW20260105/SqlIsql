@@ -8,26 +8,26 @@ namespace SqlIsql.Desktop;
 public sealed class EditColorsDialog : Window
 {
     private readonly UserSettings _settings;
-    private readonly (TextBox Text, Border Swatch)[] _rows = new (TextBox, Border)[3];
+    private readonly (TextBox Text, Border Swatch)[] _rows = new (TextBox, Border)[4];
     private readonly CheckBox _bold = new() { Content = "Bold font for the modified field", Margin = new Thickness(0, 8, 0, 0) };
 
     public EditColorsDialog(UserSettings settings)
     {
         _settings = settings;
         Title = "Edit Colors";
-        Width = 440;
+        Width = 540;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
 
-        string[] labels = ["Modified row background", "Modified field text color", "New row background"];
-        string[] values = [settings.ModifiedRowColor, settings.ModifiedFieldColor, settings.NewRowColor];
+        string[] labels = ["Modified row background", "Modified field text color", "New row background", "Current parameter text color (code completion)"];
+        string[] values = [settings.ModifiedRowColor, settings.ModifiedFieldColor, settings.NewRowColor, settings.ParameterColor];
         var grid = new Grid { Margin = new Thickness(12) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 4; i++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var label = new TextBlock { Text = labels[i], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 10, 4) };
@@ -71,11 +71,12 @@ public sealed class EditColorsDialog : Window
             _rows[0].Text.Text = EditColors.DefaultModifiedRow;
             _rows[1].Text.Text = EditColors.DefaultModifiedField;
             _rows[2].Text.Text = EditColors.DefaultNewRow;
+            _rows[3].Text.Text = EditColors.DefaultParameter;
             _bold.IsChecked = true;
         };
         ok.Click += (_, _) =>
         {
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < 4; i++)
             {
                 if (EditColors.TryParse(_rows[i].Text.Text, out _)) continue;
                 MessageBox.Show(this, $"'{_rows[i].Text.Text}' is not a valid color.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -86,6 +87,7 @@ public sealed class EditColorsDialog : Window
             _settings.ModifiedRowColor = _rows[0].Text.Text.Trim();
             _settings.ModifiedFieldColor = _rows[1].Text.Text.Trim();
             _settings.NewRowColor = _rows[2].Text.Text.Trim();
+            _settings.ParameterColor = _rows[3].Text.Text.Trim();
             _settings.ModifiedFieldBold = _bold.IsChecked == true;
             _settings.Save();
             EditColors.Apply(_settings);

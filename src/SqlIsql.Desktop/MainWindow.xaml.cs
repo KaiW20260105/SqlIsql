@@ -125,8 +125,28 @@ public partial class MainWindow : Window
         {
             if (_startupConnectShown) return;
             _startupConnectShown = true;
+            ShowWhatsNewIfUpdated();
             Connect_Click(this, new RoutedEventArgs());
         };
+    }
+
+    private void ShowWhatsNewIfUpdated()
+    {
+        var current = ChangeLog.CurrentVersion();
+        if (current is null) return;
+        var last = Version.TryParse(_settings.LastSeenVersion, out var v) ? v : null;
+        if (last is not null && last >= current) return;
+        // Older builds did not record a version, so a missing value shows everything we have.
+        var news = ChangeLog.Since(last, current);
+        _settings.LastSeenVersion = current.ToString();
+        _settings.Save();
+        if (news.Count > 0) WhatsNewWindow.ShowNews(this, news, last, current);
+    }
+
+    private void MenuWhatsNew_Click(object sender, RoutedEventArgs e)
+    {
+        if (ChangeLog.CurrentVersion() is not { } current) return;
+        WhatsNewWindow.ShowNews(this, ChangeLog.Since(null, current).Take(5).ToList(), null, current);
     }
 
     private bool _startupConnectShown;

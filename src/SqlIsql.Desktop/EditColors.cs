@@ -10,6 +10,8 @@ internal static class EditColors
     public const string ModifiedFieldKey = "EditModifiedFieldBrush";
     public const string ModifiedWeightKey = "EditModifiedFieldWeight";
     public const string NewRowKey = "EditNewRowBrush";
+    public const string ParameterKey = "CompletionParameterBrush";
+    public const string DefaultParameter = "#FF0000";
 
     public const string DefaultModifiedRow = "#FFEBF0";
     public const string DefaultModifiedField = "#0000FF";
@@ -37,6 +39,7 @@ internal static class EditColors
         app.Resources[ModifiedRowKey] = Pick(s.ModifiedRowColor, DefaultModifiedRow);
         app.Resources[ModifiedFieldKey] = Pick(s.ModifiedFieldColor, DefaultModifiedField);
         app.Resources[NewRowKey] = Pick(s.NewRowColor, DefaultNewRow);
+        app.Resources[ParameterKey] = Pick(s.ParameterColor, DefaultParameter);
         app.Resources[ModifiedWeightKey] = s.ModifiedFieldBold ? FontWeights.Bold : FontWeights.Normal;
     }
 }

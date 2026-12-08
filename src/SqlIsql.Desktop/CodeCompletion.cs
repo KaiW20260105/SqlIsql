@@ -16,7 +16,7 @@ public sealed partial class CodeCompletion
 {
     private sealed record Obj(string Schema, string Name, string Kind);
 
-    private sealed class Item(string name, string insert, string description) : ICompletionData
+    private sealed class Item(string name, string insert, string description, Action? completed = null) : ICompletionData
     {
         public ImageSource? Image => null;
         public string Text => name;
@@ -29,7 +29,130 @@ public sealed partial class CodeCompletion
             // Typing a space or punctuation only closes the list; completion is Enter or Tab.
             if (insertionRequestEventArgs is TextCompositionEventArgs) return;
             textArea.Document.Replace(completionSegment, insert);
+            if (completed is not null) textArea.Dispatcher.BeginInvoke(completed, System.Windows.Threading.DispatcherPriority.Background);
         }
+    }
+
+    private sealed record Param(string Text, bool IsOutput);
+
+    private readonly Dictionary<string, List<Param>> _paramCache = new(StringComparer.OrdinalIgnoreCase);
+    private InsightWindow? _insight;
+
+    private static bool IsRoutine(Obj o) => o.Kind is "procedure" or "function" or "procedure/function";
+
+    [GeneratedRegex(@"(?<name>(?:[\[""]?[A-Za-z_][\w@#$ ]*[\]""]?\s*\.\s*)?[\[""]?[A-Za-z_][\w@#$]*[\]""]?)\s*\($")]
+    private static partial Regex CallBeforeParenRegex();
+
+    private static string SqlLiteral(string s) => "'" + s.Replace("'", "''") + "'";
+
+    private async Task<List<Param>?> LoadParamsAsync(Obj o)
+    {
+        var key = o.Schema + "." + o.Name;
+        if (_paramCache.TryGetValue(key, out var cached)) return cached;
+        if (_tab.Running is not null) return null;
+        var list = new List<Param>();
+        try
+        {
+            if (_tab.Asa is { } asa)
+            {
+                var sql = "SELECT pp.parm_name, d.domain_name, pp.width, pp.parm_mode_in, pp.parm_mode_out FROM SYS.SYSPROCPARM pp " +
+                          "JOIN SYS.SYSPROCEDURE p ON p.proc_id = pp.proc_id JOIN SYS.SYSUSER u ON u.user_id = p.creator " +
+                          "JOIN SYS.SYSDOMAIN d ON d.domain_id = pp.domain_id " +
+                          $"WHERE p.proc_name = {SqlLiteral(o.Name)} AND u.user_name = {SqlLiteral(o.Schema)} AND pp.parm_type = 0 ORDER BY pp.parm_id";
+                await using var cmd = asa.CreateLookupCommand(sql);
+                await using var r = await cmd.ExecuteReaderAsync();
+                while (await r.ReadAsync())
+                {
+                    var type = r.GetString(1);
+                    var width = r.IsDBNull(2) ? 0 : Convert.ToInt32(r.GetValue(2));
+                    var isIn = !r.IsDBNull(3) && Convert.ToString(r.GetValue(3)) is "Y" or "1" or "True";
+                    var isOut = !r.IsDBNull(4) && Convert.ToString(r.GetValue(4)) is "Y" or "1" or "True";
+                    var mode = isIn && isOut ? "INOUT " : isOut ? "OUT " : "IN ";
+                    var typeText = type.Contains("char", StringComparison.OrdinalIgnoreCase) && width > 0 ? $"{type}({width})" : type;
+                    list.Add(new Param($"{mode}{r.GetString(0)} {typeText}", isOut));
+                }
+            }
+            else if (_tab.Session is { } s)
+            {
+                const string sql = "SELECT p.name, t.name, p.max_length, p.precision, p.scale, p.is_output, p.has_default_value " +
+                                   "FROM sys.parameters p JOIN sys.types t ON t.user_type_id = p.user_type_id " +
+                                   "WHERE p.object_id = OBJECT_ID(@n) AND p.parameter_id > 0 ORDER BY p.parameter_id";
+                await using var cmd = new Microsoft.Data.SqlClient.SqlCommand(sql, s.UnderlyingConnection);
+                cmd.Parameters.AddWithValue("@n", $"[{o.Schema.Replace("]", "]]")}].[{o.Name.Replace("]", "]]")}]");
+                await using var r = await cmd.ExecuteReaderAsync();
+                while (await r.ReadAsync())
+                {
+                    var type = r.GetString(1);
+                    int len = Convert.ToInt32(r.GetValue(2));
+                    var typeText = type.ToLowerInvariant() switch
+                    {
+                        "varchar" or "char" or "varbinary" or "binary" => $"{type}({(len == -1 ? "max" : len)})",
+                        "nvarchar" or "nchar" => $"{type}({(len == -1 ? "max" : len / 2)})",
+                        "decimal" or "numeric" => $"{type}({r.GetByte(3)},{r.GetByte(4)})",
+                        _ => type
+                    };
+                    var output = r.GetBoolean(5);
+                    list.Add(new Param($"{r.GetString(0)} {typeText}{(output ? " OUTPUT" : "")}{(r.GetBoolean(6) ? " = default" : "")}", output));
+                }
+            }
+            else return null;
+        }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException)
+        {
+            return null;
+        }
+
+        _paramCache[key] = list;
+        return list;
+    }
+
+    /// <summary>Shows the routine's parameter list in a small tip next to the caret, highlighting the parameter being typed.</summary>
+    private async Task ShowParametersAsync(Obj o)
+    {
+        if (!_enabled() || !IsRoutine(o)) return;
+        var ps = await LoadParamsAsync(o);
+        if (ps is null) return;
+        _insight?.Close();
+
+        var area = _tab.Editor.TextArea;
+        var start = area.Caret.Offset;
+        var tip = new System.Windows.Controls.TextBlock { Margin = new System.Windows.Thickness(4, 2, 4, 2), FontFamily = new FontFamily("Consolas") };
+        void Render()
+        {
+            var text = _tab.Editor.Document.GetText(Math.Min(start, area.Caret.Offset), Math.Abs(area.Caret.Offset - start));
+            var index = Math.Max(0, area.Caret.Offset >= start ? text.Count(ch => ch == ',') : 0);
+            tip.Inlines.Clear();
+            var highlight = System.Windows.Application.Current?.TryFindResource(EditColors.ParameterKey) as Brush ?? Brushes.Red;
+            tip.Inlines.Add(new System.Windows.Documents.Run(o.Name + (ps.Count == 0 ? "  (no parameters)" : "(")));
+            for (var i = 0; i < ps.Count; i++)
+            {
+                tip.Inlines.Add(new System.Windows.Documents.LineBreak());
+                var run = new System.Windows.Documents.Run("    " + ps[i].Text + (i < ps.Count - 1 ? "," : ""));
+                if (i == index) { run.FontWeight = System.Windows.FontWeights.Bold; run.Foreground = highlight; }
+                tip.Inlines.Add(run);
+            }
+
+            if (ps.Count > 0)
+            {
+                tip.Inlines.Add(new System.Windows.Documents.LineBreak());
+                tip.Inlines.Add(new System.Windows.Documents.Run(")"));
+            }
+        }
+
+        Render();
+        var window = new InsightWindow(area) { Content = tip, StartOffset = start, EndOffset = _tab.Editor.Document.TextLength + 100000, CloseAutomatically = true };
+        EventHandler caretMoved = (_, _) => Render();
+        area.Caret.PositionChanged += caretMoved;
+        TextCompositionEventHandler typed = (_, e) => { if (e.Text == ")") window.Close(); };
+        area.TextEntered += typed;
+        window.Closed += (_, _) =>
+        {
+            area.Caret.PositionChanged -= caretMoved;
+            area.TextEntered -= typed;
+            if (_insight == window) _insight = null;
+        };
+        _insight = window;
+        window.Show();
     }
 
     private const int MinPrefix = 2;
@@ -114,6 +237,23 @@ public sealed partial class CodeCompletion
         var c = e.Text[0];
         if (_window is not null) _tab.Editor.Dispatcher.BeginInvoke(new Action(CloseIfStale), System.Windows.Threading.DispatcherPriority.Background);
         if (char.IsLetterOrDigit(c) || c == '_' || c == '.') _ = ShowAsync(manual: false);
+        else if (c == '(') _ = ShowParametersForCallAsync();
+    }
+
+    /// <summary>When the user types "(" right after a known procedure or function name, shows its parameters.</summary>
+    private async Task ShowParametersForCallAsync()
+    {
+        if (!_enabled() || _objects is null || _loadedKey != CurrentKey()) return;
+        var editor = _tab.Editor;
+        var line = editor.Document.GetLineByOffset(editor.CaretOffset);
+        var before = editor.Document.GetText(line.Offset, editor.CaretOffset - line.Offset);
+        if (CallBeforeParenRegex().Match(before) is not { Success: true } m) return;
+        var parts = m.Groups["name"].Value.Split('.').Select(p => p.Trim().Trim('[', ']', '"')).ToArray();
+        var name = parts[^1];
+        var schema = parts.Length > 1 ? parts[^2] : null;
+        var found = _objects.FirstOrDefault(o => IsRoutine(o) && o.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                                                && (schema is null || o.Schema.Equals(schema, StringComparison.OrdinalIgnoreCase)));
+        if (found is not null) await ShowParametersAsync(found);
     }
 
     /// <summary>Closes the list once it has nothing left to offer, so no empty popup lingers while typing.</summary>
@@ -153,10 +293,13 @@ public sealed partial class CodeCompletion
         foreach (var o in matches)
         {
             var insert = PlainNameRegex().IsMatch(o.Name) ? o.Name : Quote(o.Name);
-            window.CompletionList.CompletionData.Add(new Item(o.Name, insert, $"{o.Schema}.{o.Name}  ({o.Kind})"));
+            var obj = o;
+            window.CompletionList.CompletionData.Add(new Item(o.Name, insert, $"{o.Schema}.{o.Name}  ({o.Kind})", IsRoutine(o) ? () => _ = ShowParametersAsync(obj) : null));
         }
 
         window.CompletionList.SelectItem(prefix);
+        var longest = matches.Max(o => o.Name.Length);
+        window.Width = Math.Clamp(longest * 8.5 + 50, 260, 640);
         if (window.CompletionList.SelectedItem is null) window.CompletionList.SelectedItem = window.CompletionList.CompletionData[0];
         _window = window;
         window.Closed += (_, _) => _window = null;
@@ -226,6 +369,7 @@ public sealed partial class CodeCompletion
             }
 
             _objects = list;
+            _paramCache.Clear();
             _loadedKey = key;
             _stale = false;
         }
