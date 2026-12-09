@@ -9,6 +9,10 @@ public static class ChangeLog
 
     private static readonly Release[] Releases =
     [
+        new(new Version(1, 0, 341, 1000),
+        [
+            "Connecting by IP (new connection, reconnect or clone) automatically recognizes the store PID from the store export, and shows it in the title bar, tab header and status bar.",
+        ]),
         new(new Version(1, 0, 341, 830),
         [
             "Parameter tip lists one parameter per row; the current one is shown in red (color configurable in View > Edit Colors).",

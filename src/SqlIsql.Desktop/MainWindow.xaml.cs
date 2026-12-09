@@ -423,7 +423,7 @@ public partial class MainWindow : Window
         {
             if (source.Asa is { } asa)
             {
-                await ConnectAsaAsync(tab, asa.Info);
+                await ConnectAsaAsync(tab, asa.Info, source.StorePid, source.StoreName);
                 return;
             }
 
@@ -444,6 +444,7 @@ public partial class MainWindow : Window
                 await _coordinator.OnSessionOpenedAsync(tab.Session);
                 tab.StorePid = source.StorePid;
                 tab.StoreName = source.StoreName;
+                if (tab.StorePid is null && StoreDirectory.FindByHost(profile.Server) is { } found) { tab.StorePid = found.Pid; tab.StoreName = found.StoreName; }
                 tab.ConnectionLogId = _connLog.Opened(
                     profile.Authentication == AuthenticationMode.SqlServer ? profile.UserName! : ConnectionLog.CurrentOsUser + " (Windows)",
                     "SQL Server", profile.Server, tab.Session.CurrentDatabase ?? profile.Database, tab.StorePid, tab.StoreName);
@@ -502,6 +503,12 @@ public partial class MainWindow : Window
         return b;
     }
 
+    /// <summary>The account the tab connects as: the SQL / ASA login, or the Windows user for integrated authentication.</summary>
+    private static string? DbUser(QueryTab? tab) =>
+        tab?.Asa is { } a ? (string.IsNullOrWhiteSpace(a.Info.UserId) ? null : a.Info.UserId.Trim())
+        : tab?.Session is { } s ? (s.Profile.Authentication == AuthenticationMode.SqlServer ? s.Profile.UserName : ConnectionLog.CurrentOsUser)
+        : null;
+
     private void UpdateTabHeader(QueryTab tab)
     {
         var tx = tab.Session is null ? null : _transactions.Find(tab.Session.Id)?.State;
@@ -516,8 +523,9 @@ public partial class MainWindow : Window
             icon.Source = tab.Asa is not null ? AsaIcon : tab.Session is not null ? SqlServerIcon : null;
             icon.Visibility = icon.Source is null ? Visibility.Collapsed : Visibility.Visible;
             p.Margin = new Thickness(0, 0, 0, 0);
-            var db = tab.Asa is not null ? $"ASA: {tab.Asa.Info.DisplayName}" : tab.Session is null ? "not connected" : tab.Session.CurrentDatabase ?? tab.Session.Profile.Server;
-            t.Text = $"{(tab.StorePid is null ? "" : $"[PID {tab.StorePid}] ")}{(tab.ScriptModified && tab.ScriptPath is not null ? "● " : "")}{tab.Label} [{db}]{(tx?.IsPending == true || tab.Asa?.HasPendingChanges == true ? " *" : "")}";
+            // The icon shows the database type; with a PID the host/IP is left to the status bar.
+            var db = tab.Asa is not null ? (tab.StorePid is null ? tab.Asa.Info.DisplayName : null) : tab.Session is null ? "not connected" : tab.Session.CurrentDatabase ?? (tab.StorePid is null ? tab.Session.Profile.Server : null);
+            t.Text = $"{(tab.StorePid is null ? "" : $"[PID {tab.StorePid}] ")}{(tab.ScriptModified && tab.ScriptPath is not null ? "● " : "")}{tab.Label}{(db is null ? "" : $" [{db}]")}{(DbUser(tab) is { } du ? $" ({du})" : "")}{(tx?.IsPending == true || tab.Asa?.HasPendingChanges == true ? " *" : "")}";
         }
     }
 
@@ -731,7 +739,7 @@ public partial class MainWindow : Window
         PidBadge.Visibility = pid is null ? Visibility.Collapsed : Visibility.Visible;
         PidSeparator.Visibility = PidBadge.Visibility;
         PidBadgeText.Text = pid ?? "";
-        Title = pid is null ? "SqlIsql" : $"SqlIsql - {pid}";
+        Title = "SqlIsql" + (pid is null ? "" : $" - {pid}") + (DbUser(Current) is { } du ? $" - {du}" : "");
         if (Current is not { } tab)
         {
             ConnectionStatus.Text = "No tab";
@@ -741,7 +749,7 @@ public partial class MainWindow : Window
         UpdateDbBox(tab);
         if (tab.Asa is { } asa)
         {
-            ConnectionStatus.Text = $"Connected (SQL Anywhere ODBC): {asa.Info.DisplayName}";
+            ConnectionStatus.Text = $"Connected (SQL Anywhere ODBC): {asa.Info.DisplayName} as {DbUser(tab)}";
             TransactionStatus.Text = asa.HasPendingChanges ? "UNCOMMITTED (inferred from executed statements)" : "No pending changes (inferred)";
             UpdateTabHeader(tab);
             return;
@@ -754,7 +762,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        ConnectionStatus.Text = $"{tab.Session.Health}: {tab.Session.Profile.Server} / {tab.Session.CurrentDatabase}";
+        ConnectionStatus.Text = $"{tab.Session.Health}: {tab.Session.Profile.Server} / {tab.Session.CurrentDatabase} as {DbUser(tab)}";
         var tx = _transactions.Find(tab.Session.Id)?.State;
         TransactionStatus.Text = tx is null ? "No transaction"
             : tx.IsPending ? $"UNCOMMITTED ({tx.Status}, @@TRANCOUNT={tx.TranCount})" : $"No pending changes ({tx.Status})";
@@ -798,6 +806,7 @@ public partial class MainWindow : Window
             await _coordinator.OnSessionOpenedAsync(tab.Session);
             tab.StorePid = dlg.StorePid;
             tab.StoreName = dlg.StoreName;
+            if (tab.StorePid is null && StoreDirectory.FindByHost(profile.Server) is { } found) { tab.StorePid = found.Pid; tab.StoreName = found.StoreName; }
             tab.ConnectionLogId = _connLog.Opened(
                 profile.Authentication == AuthenticationMode.SqlServer ? profile.UserName! : ConnectionLog.CurrentOsUser + " (Windows)",
                 "SQL Server", profile.Server, tab.Session.CurrentDatabase ?? profile.Database, tab.StorePid, tab.StoreName);
@@ -836,6 +845,7 @@ public partial class MainWindow : Window
             ExecutionStatus.Text = "Connecting...";
             await session.OpenAsync();
             tab.Asa = session;
+            if (pid is null && StoreDirectory.FindByHost(info.Host) is { } found) { pid = found.Pid; storeName = found.StoreName; }
             tab.StorePid = pid;
             tab.StoreName = storeName;
             tab.ConnectionLogId = _connLog.Opened(info.UserId, "SQL Anywhere", info.DisplayName,

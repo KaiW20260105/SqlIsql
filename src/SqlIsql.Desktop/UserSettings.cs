@@ -85,6 +85,41 @@ public sealed class UserSettings
 
     public string? GetAsaPassword() => AsaRememberPassword ? Unprotect(AsaProtectedPassword) : null;
 
+    /// <summary>Remembered logins, so several users (e.g. a support and a DBA account) can be switched between.</summary>
+    public List<SavedLogin> SavedLogins { get; set; } = [];
+
+    public sealed class SavedLogin
+    {
+        public string Kind { get; set; } = "";
+        public string User { get; set; } = "";
+        public string? ProtectedPassword { get; set; }
+    }
+
+    public List<string> LoginUsers(string kind)
+    {
+        var users = SavedLogins.Where(l => l.Kind == kind).Select(l => l.User).ToList();
+        var legacy = kind == "Asa" ? (AsaRememberPassword ? AsaUserId : null) : (RememberPassword ? UserName : null);
+        if (!string.IsNullOrWhiteSpace(legacy) && !users.Contains(legacy, StringComparer.OrdinalIgnoreCase)) users.Add(legacy);
+        return users.OrderBy(u => u, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>The remembered password for this user, or null when none is stored.</summary>
+    public string? GetLoginPassword(string kind, string user)
+    {
+        if (SavedLogins.FirstOrDefault(l => l.Kind == kind && l.User.Equals(user, StringComparison.OrdinalIgnoreCase)) is { } l)
+            return Unprotect(l.ProtectedPassword);
+        return kind == "Asa"
+            ? (AsaRememberPassword && string.Equals(AsaUserId, user, StringComparison.OrdinalIgnoreCase) ? GetAsaPassword() : null)
+            : (RememberPassword && string.Equals(UserName, user, StringComparison.OrdinalIgnoreCase) ? GetPassword() : null);
+    }
+
+    public void SetLogin(string kind, string user, string? password, bool remember)
+    {
+        if (string.IsNullOrWhiteSpace(user)) return;
+        SavedLogins.RemoveAll(l => l.Kind == kind && l.User.Equals(user, StringComparison.OrdinalIgnoreCase));
+        if (remember) SavedLogins.Add(new SavedLogin { Kind = kind, User = user, ProtectedPassword = Protect(password) });
+    }
+
     private static string? Protect(string? password) =>
         string.IsNullOrEmpty(password) ? null
             : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(password), null, DataProtectionScope.CurrentUser));
@@ -103,6 +138,19 @@ public sealed class UserSettings
     }
 
     public static UserSettings Load()
+    {
+        var s = LoadFile();
+        // Older versions kept a single remembered login per database type; carry it into the list.
+        if (s.RememberPassword && !string.IsNullOrWhiteSpace(s.UserName) && s.ProtectedPassword is not null
+            && !s.SavedLogins.Any(l => l.Kind == "Sql" && l.User.Equals(s.UserName, StringComparison.OrdinalIgnoreCase)))
+            s.SavedLogins.Add(new SavedLogin { Kind = "Sql", User = s.UserName, ProtectedPassword = s.ProtectedPassword });
+        if (s.AsaRememberPassword && !string.IsNullOrWhiteSpace(s.AsaUserId) && s.AsaProtectedPassword is not null
+            && !s.SavedLogins.Any(l => l.Kind == "Asa" && l.User.Equals(s.AsaUserId, StringComparison.OrdinalIgnoreCase)))
+            s.SavedLogins.Add(new SavedLogin { Kind = "Asa", User = s.AsaUserId, ProtectedPassword = s.AsaProtectedPassword });
+        return s;
+    }
+
+    private static UserSettings LoadFile()
     {
         try
         {

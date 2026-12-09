@@ -37,6 +37,42 @@ public static partial class StoreDirectory
     public static List<StoreServer> LoadActiveServers(string path) =>
         Load(path).Where(s => s.Active).OrderBy(s => s.Pid, StringComparer.Ordinal).ThenBy(s => s.MachineName, StringComparer.OrdinalIgnoreCase).ToList();
 
+    private static List<StoreServer>? _cache;
+    private static string? _cacheKey;
+
+    /// <summary>The store whose server has this IP address (host text may carry a port, instance or tcp: prefix); null when unknown or no export is available.</summary>
+    public static StoreServer? FindByHost(string? host)
+    {
+        var ip = NormalizeHost(host);
+        if (ip.Length == 0) return null;
+        try
+        {
+            var file = FindExport();
+            if (file is null) return null;
+            var key = file + "|" + File.GetLastWriteTimeUtc(file).Ticks;
+            if (_cache is null || _cacheKey != key)
+            {
+                _cache = Load(file);
+                _cacheKey = key;
+            }
+
+            var matches = _cache.Where(s => s.IpAddress.Equals(ip, StringComparison.OrdinalIgnoreCase)).ToList();
+            return matches.FirstOrDefault(s => s.Active) ?? matches.FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
+        {
+            return null;
+        }
+    }
+
+    internal static string NormalizeHost(string? host)
+    {
+        var h = (host ?? "").Trim();
+        if (h.StartsWith("tcp:", StringComparison.OrdinalIgnoreCase)) h = h[4..];
+        var cut = h.IndexOfAny([',', '\\', ':']);
+        return (cut >= 0 ? h[..cut] : h).Trim();
+    }
+
     public static List<StoreServer> Load(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

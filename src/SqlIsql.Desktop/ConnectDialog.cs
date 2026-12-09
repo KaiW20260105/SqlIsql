@@ -11,7 +11,7 @@ public sealed class ConnectDialog : Window
     private readonly TextBox _server = new();
     private readonly TextBox _database = new();
     private readonly ComboBox _auth = new() { ItemsSource = new[] { "Windows Authentication", "SQL Server Authentication" }, SelectedIndex = 0 };
-    private readonly TextBox _user = new();
+    private readonly ComboBox _user = new() { IsEditable = true };
     private readonly PasswordBox _password = new();
     private readonly CheckBox _trust = new() { Content = "Trust server certificate", IsChecked = true };
     private readonly CheckBox _encrypt = new() { Content = "Encrypt connection", IsChecked = false };
@@ -32,7 +32,7 @@ public sealed class ConnectDialog : Window
     private readonly TextBox _asaServerName = new();
     private readonly TextBox _asaDbName = new();
     private readonly Button _asaBrowse = new() { Content = "Browse...", IsEnabled = false, Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0) };
-    private readonly TextBox _asaUser = new();
+    private readonly ComboBox _asaUser = new() { IsEditable = true };
     private readonly PasswordBox _asaPassword = new();
     private readonly CheckBox _asaRemember = new() { Content = "Remember password (encrypted for this Windows user)", Margin = new Thickness(0, 6, 0, 0) };
     private StackPanel _asaPanelRef = new();
@@ -40,6 +40,29 @@ public sealed class ConnectDialog : Window
     public AsaConnectionInfo? AsaInfo { get; private set; }
 
     private bool IsAsa => _dbType.SelectedIndex == 1;
+
+    /// <summary>Lists the remembered users in the combo box and fills in (or clears) the password when one is picked or typed.</summary>
+    private void WireLogins(ComboBox user, PasswordBox password, CheckBox remember, string kind)
+    {
+        user.ItemsSource = _settings.LoginUsers(kind);
+        void Fill(string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return;
+            if (_settings.GetLoginPassword(kind, name.Trim()) is { } saved)
+            {
+                password.Password = saved;
+                remember.IsChecked = true;
+            }
+            else
+            {
+                password.Password = "";
+                remember.IsChecked = false;
+            }
+        }
+
+        user.SelectionChanged += (_, _) => { if (user.SelectedItem is string s) Fill(s); };
+        user.LostKeyboardFocus += (_, _) => Fill(user.Text);
+    }
 
     private StackPanel BuildAsaPanel(UserSettings s)
     {
@@ -98,6 +121,7 @@ public sealed class ConnectDialog : Window
         _asaUser.Text = s.AsaUserId ?? "";
         _asaRemember.IsChecked = s.AsaRememberPassword;
         if (s.GetAsaPassword() is { } saved) _asaPassword.Password = saved;
+        WireLogins(_asaUser, _asaPassword, _asaRemember, "Asa");
         SyncAsaSource();
         return p;
     }
@@ -157,6 +181,7 @@ public sealed class ConnectDialog : Window
         _settings.AsaUserId = _asaUser.Text.Trim();
         _settings.AsaRememberPassword = _asaRemember.IsChecked == true;
         _settings.SetAsaPassword(_asaPassword.Password);
+        _settings.SetLogin("Asa", _asaUser.Text.Trim(), _asaPassword.Password, _asaRemember.IsChecked == true);
         _settings.Save();
         DialogResult = true;
         return true;
@@ -215,6 +240,7 @@ public sealed class ConnectDialog : Window
         _encrypt.IsChecked = settings.Encrypt;
         _remember.IsChecked = settings.RememberPassword;
         if (settings.GetPassword() is { } saved) _password.Password = saved;
+        WireLogins(_user, _password, _remember, "Sql");
         var isSql = _auth.SelectedIndex == 1;
         _user.IsEnabled = isSql;
         _password.IsEnabled = isSql;
@@ -301,6 +327,7 @@ public sealed class ConnectDialog : Window
         _settings.Encrypt = Profile.Encrypt;
         _settings.RememberPassword = sql && _remember.IsChecked == true;
         _settings.SetPassword(_password.Password);
+        if (sql) _settings.SetLogin("Sql", Profile.UserName!, _password.Password, _remember.IsChecked == true);
         _settings.Save();
         DialogResult = true;
     }
