@@ -269,6 +269,9 @@ public sealed partial class CodeCompletion
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '@' or '#' or '$';
 
+    /// <summary>Opens the completion list for the word at the caret (the Edit menu's Open Text Completer).</summary>
+    public void ShowManual() => _ = ShowAsync(manual: true);
+
     private async Task ShowAsync(bool manual)
     {
         if (!_enabled() || _window is not null || (_tab.Asa is null && _tab.Session is null)) return;

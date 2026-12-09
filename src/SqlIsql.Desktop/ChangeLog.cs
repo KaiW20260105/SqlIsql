@@ -9,6 +9,13 @@ public static class ChangeLog
 
     private static readonly Release[] Releases =
     [
+        new(new Version(1, 0, 342, 600),
+        [
+            "New Edit menu: Undo, Redo, Cut, Copy, Paste, Delete, Find/Replace (Ctrl+F), Find Next (F3), Go To line (Ctrl+G) and Open Text Completer (Ctrl+Space).",
+            "The Connect window remembers several users (for example nexxsyssup and dba) and fills in the saved password when you pick one.",
+            "Connect by Store PID: a ... button on each row lists every machine of that PID (IP, memory, free space, hardware, OS) and can map its C_Drive share to a free drive letter.",
+            "Title bar, tab header and status bar show the account that is connected.",
+        ]),
         new(new Version(1, 0, 341, 1000),
         [
             "Connecting by IP (new connection, reconnect or clone) automatically recognizes the store PID from the store export, and shows it in the title bar, tab header and status bar.",

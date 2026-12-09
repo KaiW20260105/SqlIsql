@@ -19,6 +19,20 @@
                 <Separator />
                 <MenuItem Header="E_xit" Click="MenuExit_Click" />
             </MenuItem>
+            <MenuItem Header="_Edit" SubmenuOpened="MenuEdit_SubmenuOpened">
+                <MenuItem x:Name="EditUndoItem" Header="_Undo" InputGestureText="Ctrl+Z" Click="EditUndo_Click" />
+                <MenuItem x:Name="EditRedoItem" Header="_Redo" InputGestureText="Ctrl+Y" Click="EditRedo_Click" />
+                <Separator />
+                <MenuItem x:Name="EditCutItem" Header="Cu_t" InputGestureText="Ctrl+X" Click="EditCut_Click" />
+                <MenuItem x:Name="EditCopyItem" Header="_Copy" InputGestureText="Ctrl+C" Click="EditCopy_Click" />
+                <MenuItem x:Name="EditPasteItem" Header="_Paste" InputGestureText="Ctrl+V" Click="EditPaste_Click" />
+                <MenuItem x:Name="EditDeleteItem" Header="_Delete" Click="EditDelete_Click" />
+                <Separator />
+                <MenuItem x:Name="EditFindItem" Header="_Find/Replace..." InputGestureText="Ctrl+F" Click="EditFind_Click" />
+                <MenuItem x:Name="EditFindNextItem" Header="Find _Next" InputGestureText="F3" Click="EditFindNext_Click" />
+                <MenuItem x:Name="EditGoToItem" Header="_Go To..." InputGestureText="Ctrl+G" Click="EditGoTo_Click" />
+                <MenuItem x:Name="EditCompleterItem" Header="Open Text Comp_leter" InputGestureText="Ctrl+Space" Click="EditCompleter_Click" />
+            </MenuItem>
             <MenuItem Header="_Connection">
                                 <MenuItem x:Name="MenuConnect" Header="_Connect..." InputGestureText="F11" Click="Connect_Click" />
                                 <MenuItem x:Name="MenuDisconnect" Header="_Disconnect" InputGestureText="F12" Click="Disconnect_Click" />

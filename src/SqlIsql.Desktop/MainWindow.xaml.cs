@@ -110,6 +110,9 @@ public partial class MainWindow : Window
             else if (e.Key == Key.F11) { e.Handled = true; Connect_Click(this, e); }
             else if (e.Key == Key.F12) { e.Handled = true; Disconnect_Click(this, e); }
             else if (e.Key == Key.F9) { e.Handled = true; _ = ExecuteAsync(selectedOnly: true); }
+            else if (e.Key == Key.F3) { e.Handled = true; FindNext(Keyboard.Modifiers == ModifierKeys.Shift); }
+            else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F) { e.Handled = true; ShowFind(); }
+            else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.G) { e.Handled = true; ShowGoTo(); }
             else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O) { e.Handled = true; OpenScript_Click(this, e); }
             else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S) { e.Handled = true; SaveScript(Current, false); }
             else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.C) { e.Handled = true; Commit_Click(this, e); }

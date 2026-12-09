@@ -23,6 +23,8 @@ public sealed class StoreMachinesWindow : Window
             SelectionUnit = DataGridSelectionUnit.FullRow, CanUserAddRows = false, HeadersVisibility = DataGridHeadersVisibility.Column,
             GridLinesVisibility = DataGridGridLinesVisibility.Horizontal, ClipboardCopyMode = DataGridClipboardCopyMode.IncludeHeader
         };
+        _grid.Resources[System.Windows.SystemColors.InactiveSelectionHighlightBrushKey] = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x99, 0xC9, 0xEF));
+        _grid.Resources[System.Windows.SystemColors.InactiveSelectionHighlightTextBrushKey] = System.Windows.Media.Brushes.Black;
         void Col(string header, string path, double width) =>
             _grid.Columns.Add(new DataGridTextColumn { Header = header, Binding = new System.Windows.Data.Binding(path), Width = width });
         Col("Machine", nameof(StoreMachine.MachineName), 90);

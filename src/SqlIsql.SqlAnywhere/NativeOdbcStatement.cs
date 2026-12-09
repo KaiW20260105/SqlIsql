@@ -91,7 +91,7 @@ internal sealed class NativeOdbcStatement : IDisposable
     {
         public IntPtr Data, Ind;
         public int Width; // bytes per row
-        public bool Binary;
+        public bool Binary, Long;
     }
 
     private Bound[] _bound = [];
@@ -101,21 +101,24 @@ internal sealed class NativeOdbcStatement : IDisposable
     public void Bind(NativeColumn[] columns, int maxRows)
     {
         Unbind();
-        var widths = columns.Select(c => (Binary: IsBinary(c.SqlType), Bytes: CellBytes(c))).ToArray();
+        var longCols = columns.Select(IsLong).ToArray();
+        var widths = columns.Select((c, i) => (Binary: IsBinary(c.SqlType), Bytes: longCols[i] ? 2 : CellBytes(c))).ToArray();
         var rowBytes = widths.Sum(w => w.Bytes + IntPtr.Size);
-        _blockRows = Math.Clamp(Math.Min(BlockBytes / Math.Max(rowBytes, 1), maxRows), 1, 1000);
+        // Chunked reads (SQLGetData) need a single-row rowset.
+        _blockRows = longCols.Any(l => l) ? 1 : Math.Clamp(Math.Min(BlockBytes / Math.Max(rowBytes, 1), maxRows), 1, 1000);
 
         SQLSetStmtAttrW(_stmt, AttrRowArraySize, (IntPtr)_blockRows, 0);
         SQLSetStmtAttrW(_stmt, AttrRowsFetchedPtr, _fetched, 0);
         _bound = new Bound[columns.Length];
         for (var i = 0; i < columns.Length; i++)
         {
-            var b = new Bound { Width = widths[i].Bytes, Binary = widths[i].Binary };
+            var b = new Bound { Width = widths[i].Bytes, Binary = widths[i].Binary, Long = longCols[i] };
             b.Data = Marshal.AllocHGlobal(b.Width * _blockRows);
             b.Ind = Marshal.AllocHGlobal(IntPtr.Size * _blockRows);
             _buffers.Add(b.Data);
             _buffers.Add(b.Ind);
             _bound[i] = b;
+            if (b.Long) continue;
             var rc = SQLBindCol(_stmt, (ushort)(i + 1), b.Binary ? CBinary : CWChar, b.Data, b.Width, b.Ind);
             Check(rc, _ => { });
         }
@@ -142,6 +145,7 @@ internal sealed class NativeOdbcStatement : IDisposable
     public object? GetValue(NativeColumn col, int column, int row)
     {
         var b = _bound[column];
+        if (b.Long) return GetLongValue(col, column);
         var len = (long)Marshal.ReadIntPtr(b.Ind, row * IntPtr.Size);
         if (len == -1) return null;
         var cell = b.Data + row * b.Width;
@@ -178,6 +182,47 @@ internal sealed class NativeOdbcStatement : IDisposable
     }
 
     private static bool IsBinary(short t) => t is -2 or -3 or -4;
+
+    /// <summary>Columns that can exceed the fixed bind buffer (long varchar / long binary, or huge declared sizes) are read in chunks with SQLGetData so nothing is cut off.</summary>
+    private static bool IsLong(NativeColumn c) =>
+        c.SqlType is -1 or -10 or -4
+        || (IsBinary(c.SqlType) ? c.Size <= 0 || c.Size > 65535 : c.SqlType is 1 or 12 or -8 or -9 && (c.Size <= 0 || c.Size > MaxCharsPerCell));
+
+    private object? GetLongValue(NativeColumn col, int column)
+    {
+        var binary = IsBinary(col.SqlType);
+        const int chunk = 65536;
+        var buf = Marshal.AllocHGlobal(chunk);
+        var ind = Marshal.AllocHGlobal(IntPtr.Size);
+        try
+        {
+            using var all = new MemoryStream();
+            var piece = new byte[chunk];
+            var usable = binary ? chunk : chunk - 2;
+            while (true)
+            {
+                var rc = SQLGetData(_stmt, (ushort)(column + 1), binary ? CBinary : CWChar, buf, chunk, ind);
+                if (rc == SqlNoData) break;
+                if (rc is not (SqlSuccess or SqlSuccessWithInfo)) Check(rc, _ => { });
+                var len = (long)Marshal.ReadIntPtr(ind);
+                if (len == -1 && all.Length == 0) return null;
+                var truncated = rc == SqlSuccessWithInfo && (len == -4 || len > usable);
+                var n = truncated ? usable : (int)Math.Clamp(len, 0, usable);
+                Marshal.Copy(buf, piece, 0, n);
+                all.Write(piece, 0, n);
+                if (rc == SqlSuccess || !truncated) break;
+            }
+
+            if (binary) return all.ToArray();
+            var s = Encoding.Unicode.GetString(all.GetBuffer(), 0, (int)all.Length);
+            return Convert(col.SqlType, s);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buf);
+            Marshal.FreeHGlobal(ind);
+        }
+    }
 
     private static int CellBytes(NativeColumn c)
     {
@@ -231,6 +276,7 @@ internal sealed class NativeOdbcStatement : IDisposable
     [DllImport(Lib)] private static extern short SQLRowCount(IntPtr stmt, out nint count);
     [DllImport(Lib)] private static extern short SQLNumResultCols(IntPtr stmt, out short count);
     [DllImport(Lib)] private static extern short SQLBindCol(IntPtr stmt, ushort col, short cType, IntPtr target, nint bufLen, IntPtr ind);
+    [DllImport(Lib)] private static extern short SQLGetData(IntPtr stmt, ushort col, short cType, IntPtr target, nint bufLen, IntPtr ind);
     [DllImport(Lib, CharSet = CharSet.Unicode)] private static extern short SQLExecDirectW(IntPtr stmt, string sql, int len);
     [DllImport(Lib)] private static extern short SQLSetStmtAttrW(IntPtr stmt, int attr, IntPtr value, int len);
     [DllImport(Lib, CharSet = CharSet.Unicode)] private static extern short SQLDescribeColW(IntPtr stmt, ushort col, StringBuilder name, short nameMax, out short nameLen, out short type, out nuint size, out short digits, out short nullable);
