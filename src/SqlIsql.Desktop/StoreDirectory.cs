@@ -13,6 +13,9 @@ public sealed record StoreServer(string Pid, string StoreName, string MachineNam
     public string DbTypeText => DbType switch { StoreDbType.Sybase => "Sybase", StoreDbType.MsSql => "MSSQL", _ => "Unknown" };
 }
 
+/// <summary>One machine (server or workstation) of a store, as listed in the export.</summary>
+public sealed record StoreMachine(string Pid, string StoreName, string MachineName, string IpAddress, string Hardware, string Serial, string Os, string Memory, string FreeSpace, string RxVersion, bool Active);
+
 /// <summary>Reads the "Rx Systems" sheet of the Command Centre export (.xlsx) without any Excel dependency.</summary>
 public static partial class StoreDirectory
 {
@@ -36,6 +39,47 @@ public static partial class StoreDirectory
 
     public static List<StoreServer> LoadActiveServers(string path) =>
         Load(path).Where(s => s.Active).OrderBy(s => s.Pid, StringComparer.Ordinal).ThenBy(s => s.MachineName, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Every machine (servers and workstations) listed for one PID, server first.</summary>
+    public static List<StoreMachine> LoadMachines(string path, string pid)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        var rows = ReadSheet(zip, SheetName);
+        if (rows.Count == 0) return [];
+
+        var header = rows[0];
+        int Col(string name) => header.FirstOrDefault(kv => string.Equals(kv.Value.Trim(), name, StringComparison.OrdinalIgnoreCase)).Key is var k && k > 0 ? k : -1;
+        int pidCol = Col("PID"), machineCol = Col("Machine Name");
+        if (pidCol < 0 || machineCol < 0) return [];
+        int store = Col("STORE NAME"), ip = Col("IP ADDRESS"), mfr = Col("Machine Manufacturer"), model = Col("Machine Model"), serial = Col("Machine Serial#"),
+            os = Col("OS VERSION DESCRIPTION"), build = Col("OS BUILD"), mem = Col("PHYSICAL MEMORY"), free = Col("FREESPACE"), rx = Col("Rx Version"),
+            inactive = Col("Inactive");
+        string Get(Dictionary<int, string> r, int c) => c > 0 && r.TryGetValue(c, out var v) ? v.Trim() : "";
+
+        var list = new List<StoreMachine>();
+        foreach (var r in rows.Skip(1))
+        {
+            if (!Get(r, pidCol).Equals(pid, StringComparison.OrdinalIgnoreCase)) continue;
+            var osText = Get(r, os);
+            if (Get(r, build) is { Length: > 0 } b) osText = (osText + " (" + b + ")").Trim();
+            list.Add(new StoreMachine(Get(r, pidCol), Get(r, store), Get(r, machineCol), Get(r, ip).Replace(",", ", ").Replace(";", ", ").Replace("  ", " "),
+                (Get(r, mfr) + " " + Get(r, model)).Trim(), Get(r, serial), osText, KbToGb(Get(r, mem)), KbToGb(Get(r, free)), Get(r, rx),
+                !Get(r, inactive).Equals("Yes", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        return list.OrderBy(m => m.MachineName.Contains("SVR", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(m => m.MachineName, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Turns text such as "8,388,608.0 Kb" into "8 GB"; anything else is returned unchanged.</summary>
+    internal static string KbToGb(string value)
+    {
+        var m = Regex.Match(value, @"^\s*([\d,]+(\.\d+)?)\s*Kb\s*$", RegexOptions.IgnoreCase);
+        if (!m.Success || !double.TryParse(m.Groups[1].Value.Replace(",", ""), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var kb)) return value;
+        var gb = kb / 1024 / 1024;
+        return gb >= 100 ? $"{gb:F0} GB" : $"{gb:F1} GB";
+    }
 
     private static List<StoreServer>? _cache;
     private static string? _cacheKey;

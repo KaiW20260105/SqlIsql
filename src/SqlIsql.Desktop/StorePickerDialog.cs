@@ -38,6 +38,17 @@ public sealed class StorePickerDialog : Window
         Col("Province", nameof(StoreServer.Province), 70);
         Col("IP address", nameof(StoreServer.IpAddress), 110);
         Col("Database", nameof(StoreServer.DbTypeText), 80);
+        var factory = new FrameworkElementFactory(typeof(Button));
+        factory.SetValue(ContentControl.ContentProperty, "...");
+        factory.SetValue(ToolTipService.ToolTipProperty, "Show all machines of this PID");
+        factory.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 0, 2, 0));
+        factory.SetValue(Control.PaddingProperty, new Thickness(6, 0, 6, 0));
+        factory.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((s, _) =>
+        {
+            if (((FrameworkElement)s).DataContext is StoreServer row)
+                new StoreMachinesWindow(_file, row.Pid, row.StoreName) { Owner = this }.ShowDialog();
+        }));
+        _grid.Columns.Add(new DataGridTemplateColumn { Header = "", Width = 36, CellTemplate = new DataTemplate { VisualTree = factory } });
 
         var ok = new Button { Content = "Select", IsDefault = true, Width = 80, Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = "Cancel", IsCancel = true, Width = 80 };
@@ -61,10 +72,17 @@ public sealed class StorePickerDialog : Window
         Content = root;
 
         _search.TextChanged += (_, _) => ApplyFilter();
-        _grid.MouseDoubleClick += (_, e) => { if (e.OriginalSource is DependencyObject d && FindRow(d) is not null) Accept(); };
+        _grid.MouseDoubleClick += (_, e) => { if (e.OriginalSource is DependencyObject d && FindRow(d) is not null && !IsInButton(d)) Accept(); };
         ok.Click += (_, _) => Accept();
 
         Loaded += (_, _) => { LoadFile(); _search.Focus(); };
+    }
+
+    private static bool IsInButton(DependencyObject? d)
+    {
+        for (; d is not null; d = System.Windows.Media.VisualTreeHelper.GetParent(d))
+            if (d is Button) return true;
+        return false;
     }
 
     private static DataGridRow? FindRow(DependencyObject? d)
