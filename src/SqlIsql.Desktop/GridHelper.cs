@@ -356,7 +356,7 @@ internal static class GridHelper
     }
 
     /// <summary>Right-click menu for the read-only grids.</summary>
-    public static void AttachReadOnlyMenu(DataGrid grid)
+    public static void AttachReadOnlyMenu(DataGrid grid, ScriptContext? script = null)
     {
         grid.PreviewMouseRightButtonDown += (_, e) => SelectAt(grid, e.OriginalSource);
         grid.PreviewMouseRightButtonUp += (_, e) =>
@@ -364,6 +364,8 @@ internal static class GridHelper
             e.Handled = true;
             var menu = new ContextMenu { PlacementTarget = grid };
             foreach (var item in CopyItems(grid)) menu.Items.Add(item);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(ScriptGenerator.Menu(grid, script));
             menu.IsOpen = true;
         };
     }

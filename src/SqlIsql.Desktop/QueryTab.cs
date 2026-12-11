@@ -183,7 +183,7 @@ public sealed class QueryTab : TabItem
             grid.AutoGeneratingColumn += (_, e) => GridHelper.StyleNullCells(e.Column);
             grid.ItemsSource = table.DefaultView;
             GridHelper.AttachRowNumbers(grid);
-            GridHelper.AttachReadOnlyMenu(grid);
+            GridHelper.AttachReadOnlyMenu(grid, ScriptContext.For(ScriptContext.GuessTable(rs), rs, table.Columns.Cast<DataColumn>().Select(c => c.ColumnName).ToList(), []));
             GridHelper.AttachCopyKey(grid);
             GridHelper.SetColumnTypes(grid, rs.Columns.Select((c, i) => (table.Columns[i].ColumnName, c.SqlTypeName)));
             var header = $"Result {rs.Index + 1} ({rs.Rows.RowCount} rows{(rs.IsTruncated ? ", truncated" : "")})";

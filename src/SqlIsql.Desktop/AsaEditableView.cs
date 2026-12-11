@@ -497,6 +497,9 @@ public sealed class AsaEditableView : Grid, IGridEditView
             UpdateUi();
             FocusRow(last);
         }, "Select a row first. Key and identity columns are left blank in the copy."));
+        menu.Items.Add(ScriptGenerator.Menu(_grid, ScriptContext.For(
+            _info?.Table.Quoted ?? ScriptContext.GuessTable(_rs), _rs, _names,
+            _info?.Columns.Where(c => c.IsKey).Select(c => c.Name).ToList() ?? [])));
         menu.Items.Add(Item("Set Cell to NULL", some && _ctxColumn is { } c && Info(_names[c]) is { IsReadOnly: false, IsAutoIncrement: false, AllowNull: true, IsKey: false }, () =>
         {
             foreach (var r in rows.Where(r => !_locked.Contains(r) && !_deleted.Contains(r))) SetCell(r, _ctxColumn!.Value, QueryTab.NullText);

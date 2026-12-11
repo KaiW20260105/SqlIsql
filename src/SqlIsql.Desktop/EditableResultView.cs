@@ -426,6 +426,7 @@ public sealed class EditableResultView : Grid, IGridEditView
         menu.Items.Add(GridHelper.CopyCellsItem(_grid));
         menu.Items.Add(Item("Copy Rows", GridMenuAction.CopyRows, () => RunMenuAsync(snap, GridMenuAction.CopyRows)));
         menu.Items.Add(Item("Duplicate Row", GridMenuAction.DuplicateRow, () => RunMenuAsync(snap, GridMenuAction.DuplicateRow, checkApplied: true)));
+        menu.Items.Add(ScriptGenerator.Menu(_grid, BuildScriptContext()));
         menu.Items.Add(Item("Revert Changes", GridMenuAction.RevertChanges, () => RunMenuAsync(snap, GridMenuAction.RevertChanges)));
         menu.Items.Add(new Separator());
 
@@ -446,6 +447,14 @@ public sealed class EditableResultView : Grid, IGridEditView
         revertAll.Click += (_, _) => _changes.RevertAll();
         menu.Items.Add(revertAll);
         return menu;
+    }
+
+    private ScriptContext? BuildScriptContext()
+    {
+        var t = _edit?.Table;
+        var table = t is null ? ScriptContext.GuessTable(_rs)
+            : (string.IsNullOrEmpty(t.Database) ? "" : "[" + t.Database.Replace("]", "]]") + "].") + "[" + t.Schema.Replace("]", "]]") + "].[" + t.Table.Replace("]", "]]") + "]";
+        return ScriptContext.For(table, _rs, _names, _edit?.Identity?.KeyColumns ?? []);
     }
 
     private void RejectApplied(IEnumerable<int> keys)
