@@ -107,6 +107,9 @@ internal static class GridHelper
     /// Lets the user drag a column header out of the header row (down into the editor) to drop the column name as text.
     /// Horizontal drags inside the header row still reorder columns.
     /// </summary>
+    /// <summary>Raised when the user Ctrl+clicks a result column header; the main window inserts the name into the editor.</summary>
+    public static event Action<string>? ColumnNameClicked;
+
     private static void AttachHeaderDrag(DataGrid grid)
     {
         System.Windows.Controls.Primitives.DataGridColumnHeader? pressed = null;
@@ -119,7 +122,15 @@ internal static class GridHelper
             for (var d = src; d is not null && d != grid; d = Parent(d))
             {
                 if (d is System.Windows.Controls.Primitives.Thumb) return;
-                if (d is System.Windows.Controls.Primitives.DataGridColumnHeader h) { pressed = h; start = e.GetPosition(grid); return; }
+                if (d is System.Windows.Controls.Primitives.DataGridColumnHeader h)
+                {
+                    if (Keyboard.Modifiers == ModifierKeys.Control && h.Column is { } col)
+                    {
+                        var clicked = !string.IsNullOrEmpty(col.SortMemberPath) ? col.SortMemberPath : (col.Header as string)?.Replace("__", "_");
+                        if (!string.IsNullOrEmpty(clicked)) { ColumnNameClicked?.Invoke(clicked); e.Handled = true; return; }
+                    }
+                    pressed = h; start = e.GetPosition(grid); return;
+                }
             }
         };
         grid.PreviewMouseLeftButtonUp += (_, _) => pressed = null;
@@ -290,8 +301,10 @@ internal static class GridHelper
     public static string CopyCells(DataGrid grid)
     {
         var rows = grid.SelectedCells.Where(c => c.Item is DataRowView && c.Column is not null)
-            .GroupBy(c => grid.Items.IndexOf(c.Item)).OrderBy(g => g.Key);
-        return string.Join(Environment.NewLine, rows.Select(g =>
+            .GroupBy(c => grid.Items.IndexOf(c.Item)).OrderBy(g => g.Key).ToList();
+        // A single column over several rows becomes a comma-separated list (handy for IN (...)).
+        var separator = rows.Count > 1 && rows.All(g => g.Count() == 1) && rows.Select(g => g.First().Column).Distinct().Count() == 1 ? "," + Environment.NewLine : Environment.NewLine;
+        return string.Join(separator, rows.Select(g =>
             string.Join(',', g.OrderBy(c => c.Column.DisplayIndex).Select(c =>
             {
                 var name = c.Column.SortMemberPath;
@@ -305,7 +318,7 @@ internal static class GridHelper
         var lines = new List<string>();
         if (withHeaders) lines.Add(string.Join(',', cols));
         lines.AddRange(SelectedRowViews(grid).Select(v => string.Join(',', cols.Select(c => Literal(v[c] as string, TypeOf(grid, c))))));
-        return string.Join(Environment.NewLine, lines);
+        return string.Join(cols.Count == 1 && !withHeaders && lines.Count > 1 ? "," + Environment.NewLine : Environment.NewLine, lines);
     }
 
     /// <summary>Ctrl+C / Ctrl+Insert copy the selected cells in the same comma-delimited, quoted format as the menu.</summary>

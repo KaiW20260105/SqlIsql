@@ -86,6 +86,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        GridHelper.ColumnNameClicked += InsertColumnName;
         EditColors.Apply(_settings);
         CodeCompletionItem.IsChecked = _settings.CodeCompletion;
         RowLimitBox.Text = _settings.RowLimit;
@@ -102,7 +103,8 @@ public partial class MainWindow : Window
         InputBindings.Add(new KeyBinding(ApplicationCommands.New, Key.T, ModifierKeys.Control));
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.F5) { e.Handled = true; _ = ExecuteAsync(selectedOnly: false); }
+            if (e.Key == Key.F12 && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) { e.Handled = true; new DataPullWindow(_settings) { Owner = this }.ShowDialog(); }
+            else if (e.Key == Key.F5) { e.Handled = true; _ = ExecuteAsync(selectedOnly: false); }
             else if (e.Key == Key.F1) { e.Handled = true; HelpWindow.ShowHelp(this); }
             else if (e.Key == Key.F7) { e.Handled = true; _ = LookupTableAsync(); }
             else if (e.Key == Key.F4) { e.Handled = true; ShowSqlHistory(); }

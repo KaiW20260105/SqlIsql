@@ -28,6 +28,51 @@ public static class NetworkDrive
             + (rc == 67 ? $" - the machine answered but has no share named {ShareName}." : rc == 53 ? " - the machine is not reachable from this PC." : "");
     }
 
+    /// <summary>Names the mapped drive in Explorer (the per-user MountPoints2 label Explorer reads for network shares).</summary>
+    public static void SetLabel(string host, string label)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
+                $@"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##{host}#{ShareName}");
+            key.SetValue("_LabelFromDesktopINI", label);
+            key.SetValue("_CommentFromDesktopINI", "");
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
+    }
+
+    /// <summary>Renames the drive through the Windows shell, the same call Explorer's Rename uses.</summary>
+    public static bool RenameViaShell(string drive, string label)
+    {
+        try
+        {
+            var type = Type.GetTypeFromProgID("Shell.Application");
+            if (type is null) return false;
+            dynamic shell = Activator.CreateInstance(type)!;
+            dynamic folder = shell.NameSpace(drive + "\\");
+            if (folder is null) return false;
+            folder.Self.Name = label;
+            return true;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException) { return false; }
+    }
+
+    /// <summary>Tells Explorer to re-read drive names so a label set after mapping shows without a restart.</summary>
+    public static void RefreshExplorer(string drive)
+    {
+        var path = Marshal.StringToHGlobalUni(drive + "\\");
+        try
+        {
+            SHChangeNotify(0x00001000 /* SHCNE_UPDATEDIR... */, 0x0005 /* SHCNF_PATHW */, path, IntPtr.Zero);
+            SHChangeNotify(0x00002000 /* SHCNE_UPDATEITEM */, 0x0005, path, IntPtr.Zero);
+            SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, IntPtr.Zero, IntPtr.Zero);
+        }
+        finally { Marshal.FreeHGlobal(path); }
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NetResource
     {

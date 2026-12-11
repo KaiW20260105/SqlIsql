@@ -55,13 +55,20 @@ public sealed class StoreMachinesWindow : Window
             if (_grid.SelectedItem is not StoreMachine m || m.IpAddress.Length == 0) { status.Text = "Select a machine with an IP address."; return; }
             if (drives.SelectedItem is not string letter) { status.Text = "No free drive letter is available."; return; }
             var host = StoreDirectory.FirstIp(m.IpAddress.Replace(", ", ","));
+            var name = m.MachineName.StartsWith("P" + m.Pid, StringComparison.OrdinalIgnoreCase) ? m.MachineName : $"P{m.Pid}-{m.MachineName}";
+            var label = $"{name} ({host})";
+            NetworkDrive.SetLabel(host, label);
             Mouse.OverrideCursor = Cursors.Wait;
             string? error;
             try { error = NetworkDrive.Map(letter, host); }
             finally { Mouse.OverrideCursor = null; }
             if (error is null)
             {
-                status.Text = $"{letter} is now mapped to {NetworkDrive.SharePath(host)} ({m.MachineName}).";
+                // Explorer creates its own entry for a new mapping, so set the label again and ask it to refresh.
+                NetworkDrive.SetLabel(host, label);
+                NetworkDrive.RenameViaShell(letter, label);
+                NetworkDrive.RefreshExplorer(letter);
+                status.Text = $"{letter} is now mapped to {NetworkDrive.SharePath(host)} as {label}.";
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(letter + "\\") { UseShellExecute = true }); }
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
             }

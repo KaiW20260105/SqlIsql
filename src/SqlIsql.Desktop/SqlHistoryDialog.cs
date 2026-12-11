@@ -4,35 +4,56 @@ using System.Windows.Media;
 
 namespace SqlIsql.Desktop;
 
-/// <summary>Browse the SQL history of the current connection plus shared SQL; shared entries are highlighted.</summary>
+/// <summary>Two tabs: the execution history of the current connection, and reusable bookmarked / shared scripts.</summary>
 public sealed class SqlHistoryDialog : Window
 {
-    private sealed class Row(SqlHistoryEntry entry)
+    private static string OneLine(string sql) => string.Join(" ", sql.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
+
+    private sealed class HistoryRow(SqlHistoryEntry entry)
     {
         public SqlHistoryEntry Entry { get; } = entry;
-        public string Mark => Entry.Everyone ? (string.IsNullOrEmpty(Entry.SharedBy) ? "All users" : $"All users: {Entry.SharedBy}") : Entry.Shared ? "My connections" : "";
         public string Time => Entry.LastUsed.ToString("yyyy-MM-dd HH:mm");
         public string Connection => Entry.Label;
         public string Duration => Entry.LastDurationMs is { } ms ? (ms >= 1000 ? $"{ms / 1000.0:0.##} s" : $"{ms} ms") : "";
         public string Rows => Entry.LastRowsReturned is null && Entry.LastRowsAffected is null ? ""
             : string.Join(", ", new[] { Entry.LastRowsReturned is > 0 ? $"{Entry.LastRowsReturned:N0} returned" : null, Entry.LastRowsAffected is > 0 ? $"{Entry.LastRowsAffected:N0} affected" : null }.Where(s => s is not null)) is { Length: > 0 } s2 ? s2 : "0";
-        public string Text => string.Join(" ", Entry.Sql.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
-        public string Icon => Entry.Everyone ? "\uE716" : Entry.Shared ? "\uE77B" : "";
-        public bool IsShared => Entry.Everyone;
-        public bool IsMine => Entry.Shared && !Entry.Everyone;
+        public string Text => OneLine(Entry.Sql);
+    }
+
+    private sealed class BookmarkRow(SqlBookmark bookmark)
+    {
+        public SqlBookmark Bookmark { get; } = bookmark;
+        public string Icon => Bookmark.Everyone ? "\uE716" : "\uE734";
+        public string Kind => Bookmark.Everyone ? (string.IsNullOrEmpty(Bookmark.SharedBy) ? "Shared with all users" : $"Shared with all users by {Bookmark.SharedBy}") : "My bookmark";
+        public string SharedBy => Bookmark.Everyone ? Bookmark.SharedBy ?? "" : "";
+        public string Description => Bookmark.Description;
+        public string Text => OneLine(Bookmark.Sql);
+        public bool IsShared => Bookmark.Everyone;
     }
 
     private readonly SqlHistory _history;
     private readonly string _key;
+    private readonly string _label;
     private readonly TextBox _filter = new() { Margin = new Thickness(0, 0, 0, 6), Padding = new Thickness(2) };
-    private readonly ListView _list = new() { Height = 300, SelectionMode = SelectionMode.Single };
+    private readonly ListView _historyList = new() { Height = 300, SelectionMode = SelectionMode.Single };
+    private readonly ListView _bookmarkList = new() { Height = 300, SelectionMode = SelectionMode.Single };
+    private readonly TabControl _tabs = new() { Margin = new Thickness(0, 0, 0, 6) };
     private readonly TextBox _preview = new()
     {
         IsReadOnly = true, Height = 130, Margin = new Thickness(0, 6, 0, 0), FontFamily = new FontFamily("Consolas"),
         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AcceptsReturn = true
     };
-    private readonly Button _delete = new() { Content = "_Delete", Width = 90, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(0, 4, 0, 4) };
-    private readonly Button _share = new() { Content = "_Share", Width = 90, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(0, 4, 0, 4) };
+    private readonly Button _insert = Btn("_Insert");
+    private readonly Button _addBookmark = Btn("_Bookmark");
+    private readonly Button _describe = Btn("De_scribe...");
+    private readonly Button _share = Btn("_Share...");
+    private readonly Button _delete = Btn("_Delete");
+    private readonly TextBlock _hint = new() { Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+
+    private static Button Btn(string text) => new() { Content = text, Width = 90, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(0, 4, 0, 4) };
+
+    private bool OnBookmarks => _tabs.SelectedIndex == 1;
+    private ListView Active => OnBookmarks ? _bookmarkList : _historyList;
 
     /// <summary>SQL to insert into the editor when the user chooses Insert.</summary>
     public string? SelectedSql { get; private set; }
@@ -41,6 +62,7 @@ public sealed class SqlHistoryDialog : Window
     {
         _history = history;
         _key = key;
+        _label = label;
         var days = new TextBox { Text = retentionDays.ToString(), Width = 50, Padding = new Thickness(2), VerticalContentAlignment = VerticalAlignment.Center };
         days.LostFocus += (_, _) =>
         {
@@ -54,122 +76,198 @@ public sealed class SqlHistoryDialog : Window
         var keep = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         keep.Children.Add(new TextBlock { Text = "Keep history for ", VerticalAlignment = VerticalAlignment.Center });
         keep.Children.Add(days);
-        keep.Children.Add(new TextBlock { Text = " days (older, unshared SQL is removed when the app starts)", VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.DimGray });
+        keep.Children.Add(new TextBlock { Text = " days (older history is removed when the app starts; bookmarks are never removed)", VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.DimGray });
         Title = $"SQL History - {label}";
-        Width = 820;
+        Width = 920;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
 
-        var grid = new GridView();
-        var icon = new FrameworkElementFactory(typeof(TextBlock));
-        icon.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(Row.Icon)));
-        icon.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding(nameof(Row.Mark)));
-        icon.SetValue(TextBlock.FontFamilyProperty, new FontFamily("Segoe MDL2 Assets"));
-        icon.SetValue(TextBlock.FontSizeProperty, 14.0);
-        icon.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        grid.Columns.Add(new GridViewColumn { Header = "Shared", CellTemplate = new DataTemplate { VisualTree = icon }, Width = 48 });
-        grid.Columns.Add(new GridViewColumn { Header = "Last used", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Time)), Width = 108 });
-        grid.Columns.Add(new GridViewColumn { Header = "Connection", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Connection)), Width = 79 });
-        grid.Columns.Add(new GridViewColumn { Header = "Duration", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Duration)), Width = 70 });
-        grid.Columns.Add(new GridViewColumn { Header = "Rows", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Rows)), Width = 80 });
-        grid.Columns.Add(new GridViewColumn { Header = "SQL", DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Text)), Width = 311 });
-        _list.View = grid;
+        BuildHistoryView();
+        BuildBookmarkView();
+        _tabs.Items.Add(new TabItem { Header = "History", Content = _historyList });
+        _tabs.Items.Add(new TabItem { Header = "Bookmarks", Content = _bookmarkList });
 
-        var itemStyle = new Style(typeof(ListViewItem), _list.ItemContainerStyle);
-        itemStyle.Setters.Add(new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
-        var shared = new DataTrigger { Binding = new System.Windows.Data.Binding(nameof(Row.IsShared)), Value = true };
-        shared.Setters.Add(new Setter(BackgroundProperty, new SolidColorBrush(Color.FromRgb(0xFF, 0xF1, 0xC2))));
-        shared.Setters.Add(new Setter(ForegroundProperty, new SolidColorBrush(Color.FromRgb(0x8A, 0x4B, 0x00))));
-        itemStyle.Triggers.Add(shared);
-        var mine = new DataTrigger { Binding = new System.Windows.Data.Binding(nameof(Row.IsMine)), Value = true };
-        mine.Setters.Add(new Setter(BackgroundProperty, new SolidColorBrush(Color.FromRgb(0xE3, 0xF0, 0xFF))));
-        mine.Setters.Add(new Setter(ForegroundProperty, new SolidColorBrush(Color.FromRgb(0x0B, 0x3D, 0x91))));
-        itemStyle.Triggers.Add(mine);
-        _list.ItemContainerStyle = itemStyle;
-
-        var insert = new Button { Content = "_Insert", IsDefault = true, Width = 90, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(0, 4, 0, 4) };
-        var delete = _delete;
         var close = new Button { Content = "Close", IsCancel = true, Width = 90, Padding = new Thickness(0, 4, 0, 4) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
-        foreach (var b in new Button[] { insert, _share, delete, close }) buttons.Children.Add(b);
+        _insert.IsDefault = true;
+        foreach (var b in new Button[] { _insert, _addBookmark, _describe, _share, _delete, close }) buttons.Children.Add(b);
 
-        var hint = new TextBlock
-        {
-            Text = "Click Share to make SQL available on all of your connections (blue) or to every Windows user on this machine (amber). Only the person who shared SQL with all users can change or delete it. Double-click or press Insert to add the SQL to the editor.",
-            Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
-        };
         var root = new StackPanel { Margin = new Thickness(12) };
+        root.Children.Add(_tabs);
         root.Children.Add(new TextBlock { Text = "Filter:", Margin = new Thickness(0, 0, 0, 2) });
         root.Children.Add(_filter);
-        root.Children.Add(_list);
         root.Children.Add(_preview);
-        root.Children.Add(hint);
+        root.Children.Add(_hint);
         root.Children.Add(keep);
         root.Children.Add(buttons);
         Content = root;
 
         _filter.TextChanged += (_, _) => Reload();
-        _list.SelectionChanged += (_, _) => UpdateSelection();
-        _list.MouseDoubleClick += (_, _) => Accept();
-        insert.Click += (_, _) => Accept();
+        _tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.OriginalSource != _tabs) return;
+            Reload();
+        };
+        _historyList.SelectionChanged += (_, _) => UpdateSelection();
+        _bookmarkList.SelectionChanged += (_, _) => UpdateSelection();
+        _historyList.MouseDoubleClick += (_, _) => Accept();
+        _bookmarkList.MouseDoubleClick += (_, _) => Accept();
+        _insert.Click += (_, _) => Accept();
+
+        _addBookmark.Click += (_, _) =>
+        {
+            if (_historyList.SelectedItem is not HistoryRow r) return;
+            var b = _history.AddBookmark(r.Entry.Sql, r.Entry.Label);
+            _tabs.SelectedIndex = 1;
+            Reload(b);
+        };
+        _describe.Click += (_, _) =>
+        {
+            if (_bookmarkList.SelectedItem is not BookmarkRow r) return;
+            var text = PromptDescription(r.Bookmark.Description);
+            if (text is null) return;
+            if (!_history.SetDescription(r.Bookmark, text)) Warn("The description could not be saved.");
+            Reload(r.Bookmark);
+        };
         _share.Click += (_, _) =>
         {
-            if (_list.SelectedItem is not Row r) return;
-            var current = SqlHistory.ScopeOf(r.Entry);
+            if (_bookmarkList.SelectedItem is not BookmarkRow r) return;
             var menu = new ContextMenu { PlacementTarget = _share, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
-            void Add(string header, ShareScope scope)
+            void Add(string header, bool shared)
             {
-                var item = new MenuItem { Header = header, IsChecked = current == scope };
+                var item = new MenuItem { Header = header, IsChecked = r.Bookmark.Everyone == shared };
                 item.Click += (_, _) =>
                 {
-                    if (!_history.SetScope(r.Entry, scope))
-                        MessageBox.Show(this, "The shared SQL store could not be updated.", "SQL History", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    Reload(r.Entry);
+                    if (!_history.SetShared(r.Bookmark, shared)) Warn("The shared SQL store could not be updated.");
+                    Reload(r.Bookmark);
                 };
                 menu.Items.Add(item);
             }
 
-            Add("Not shared (this connection only)", ShareScope.None);
-            Add("Share with my other connections", ShareScope.Me);
-            Add("Share with other users", ShareScope.Everyone);
+            Add("Private (only me)", false);
+            Add("Share with other users (read-only for them)", true);
             menu.IsOpen = true;
         };
-        delete.Click += (_, _) =>
+        _delete.Click += (_, _) =>
         {
-            if (_list.SelectedItem is not Row r) return;
-            if (MessageBox.Show(this, "Delete this SQL from the history?", "SQL History", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-            if (!_history.Remove(r.Entry))
-                MessageBox.Show(this, "The shared SQL store could not be updated.", "SQL History", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (OnBookmarks)
+            {
+                if (_bookmarkList.SelectedItem is not BookmarkRow r) return;
+                if (MessageBox.Show(this, "Delete this bookmarked script?", "SQL History", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+                if (!_history.RemoveBookmark(r.Bookmark)) Warn("The shared SQL store could not be updated.");
+            }
+            else
+            {
+                if (_historyList.SelectedItem is not HistoryRow r) return;
+                if (MessageBox.Show(this, "Delete this SQL from the history?", "SQL History", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+                _history.Remove(r.Entry);
+            }
+
             Reload();
         };
         Loaded += (_, _) => { Reload(); _filter.Focus(); };
     }
 
-    private void Reload(SqlHistoryEntry? keep = null)
+    private void Warn(string text) => MessageBox.Show(this, text, "SQL History", MessageBoxButton.OK, MessageBoxImage.Warning);
+
+    private static System.Windows.Data.Binding B(string path) => new(path);
+
+    private void BuildHistoryView()
+    {
+        var grid = new GridView();
+        grid.Columns.Add(new GridViewColumn { Header = "Last used", DisplayMemberBinding = B(nameof(HistoryRow.Time)), Width = 120 });
+        grid.Columns.Add(new GridViewColumn { Header = "Connection", DisplayMemberBinding = B(nameof(HistoryRow.Connection)), Width = 110 });
+        grid.Columns.Add(new GridViewColumn { Header = "Duration", DisplayMemberBinding = B(nameof(HistoryRow.Duration)), Width = 80 });
+        grid.Columns.Add(new GridViewColumn { Header = "Rows", DisplayMemberBinding = B(nameof(HistoryRow.Rows)), Width = 130 });
+        grid.Columns.Add(new GridViewColumn { Header = "SQL", DisplayMemberBinding = B(nameof(HistoryRow.Text)), Width = 440 });
+        _historyList.View = grid;
+    }
+
+    private void BuildBookmarkView()
+    {
+        var icon = new FrameworkElementFactory(typeof(TextBlock));
+        icon.SetBinding(TextBlock.TextProperty, B(nameof(BookmarkRow.Icon)));
+        icon.SetBinding(FrameworkElement.ToolTipProperty, B(nameof(BookmarkRow.Kind)));
+        icon.SetValue(TextBlock.FontFamilyProperty, new FontFamily("Segoe MDL2 Assets"));
+        icon.SetValue(TextBlock.FontSizeProperty, 14.0);
+        icon.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        var grid = new GridView();
+        grid.Columns.Add(new GridViewColumn { Header = "Kind", CellTemplate = new DataTemplate { VisualTree = icon }, Width = 48 });
+        grid.Columns.Add(new GridViewColumn { Header = "Shared by", DisplayMemberBinding = B(nameof(BookmarkRow.SharedBy)), Width = 100 });
+        grid.Columns.Add(new GridViewColumn { Header = "Description", DisplayMemberBinding = B(nameof(BookmarkRow.Description)), Width = 250 });
+        grid.Columns.Add(new GridViewColumn { Header = "SQL", DisplayMemberBinding = B(nameof(BookmarkRow.Text)), Width = 420 });
+        _bookmarkList.View = grid;
+
+        var style = new Style(typeof(ListViewItem), _bookmarkList.ItemContainerStyle);
+        style.Setters.Add(new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        var shared = new DataTrigger { Binding = B(nameof(BookmarkRow.IsShared)), Value = true };
+        shared.Setters.Add(new Setter(BackgroundProperty, new SolidColorBrush(Color.FromRgb(0xFF, 0xF1, 0xC2))));
+        shared.Setters.Add(new Setter(ForegroundProperty, new SolidColorBrush(Color.FromRgb(0x8A, 0x4B, 0x00))));
+        style.Triggers.Add(shared);
+        _bookmarkList.ItemContainerStyle = style;
+    }
+
+    private void Reload(object? select = null)
     {
         var filter = _filter.Text.Trim();
-        var rows = _history.For(_key)
-            .Where(e => filter.Length == 0 || e.Sql.Contains(filter, StringComparison.OrdinalIgnoreCase))
-            .Select(e => new Row(e)).ToList();
-        _list.ItemsSource = rows;
-        if (keep is not null) _list.SelectedItem = rows.FirstOrDefault(r => r.Entry.Id == keep.Id);
+        bool Match(string sql, string description = "") =>
+            filter.Length == 0 || sql.Contains(filter, StringComparison.OrdinalIgnoreCase) || description.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+        if (OnBookmarks)
+        {
+            var rows = _history.Bookmarks().Where(b => Match(b.Sql, b.Description)).Select(b => new BookmarkRow(b)).ToList();
+            _bookmarkList.ItemsSource = rows;
+            if (select is SqlBookmark sel) _bookmarkList.SelectedItem = rows.FirstOrDefault(r => r.Bookmark.Id == sel.Id);
+        }
+        else
+        {
+            _historyList.ItemsSource = _history.For(_key).Where(e => Match(e.Sql)).Select(e => new HistoryRow(e)).ToList();
+        }
+
+        _hint.Text = OnBookmarks
+            ? "Reusable scripts, available on every connection and never removed automatically. Describe adds a note. Share with other users lets everyone on this machine use a script, but only the person who shared it can change or delete it. Double-click or press Insert to add the SQL to the editor."
+            : "Every SQL statement run on this connection, with when it ran, how long it took and the rows returned or affected. Click Bookmark to copy a statement into the Bookmarks tab. Double-click or press Insert to add the SQL to the editor.";
+        _addBookmark.Visibility = OnBookmarks ? Visibility.Collapsed : Visibility.Visible;
+        _describe.Visibility = _share.Visibility = OnBookmarks ? Visibility.Visible : Visibility.Collapsed;
         UpdateSelection();
     }
 
     private void UpdateSelection()
     {
-        var row = _list.SelectedItem as Row;
-        _preview.Text = row?.Entry.Sql ?? "";
-        _share.IsEnabled = row is not null && SqlHistory.CanModify(row.Entry);
-        _share.Content = "_Share...";
-        _delete.IsEnabled = row is not null && SqlHistory.CanModify(row.Entry);
+        var row = Active.SelectedItem;
+        _preview.Text = row switch { HistoryRow h => h.Entry.Sql, BookmarkRow b => b.Bookmark.Sql, _ => "" };
+        _insert.IsEnabled = _addBookmark.IsEnabled = row is not null;
+        var editable = row is BookmarkRow br && SqlHistory.CanModify(br.Bookmark);
+        _describe.IsEnabled = _share.IsEnabled = editable;
+        _delete.IsEnabled = OnBookmarks ? editable : row is not null;
+    }
+
+    private string? PromptDescription(string current)
+    {
+        var box = new TextBox { Text = current, Padding = new Thickness(2), Margin = new Thickness(0, 4, 0, 10) };
+        var ok = new Button { Content = "OK", IsDefault = true, Width = 80, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(0, 4, 0, 4) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Width = 80, Padding = new Thickness(0, 4, 0, 4) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        var panel = new StackPanel { Margin = new Thickness(12) };
+        panel.Children.Add(new TextBlock { Text = "Describe what this SQL does:" });
+        panel.Children.Add(box);
+        panel.Children.Add(buttons);
+        var dlg = new Window
+        {
+            Title = "Describe SQL", Width = 440, SizeToContent = SizeToContent.Height, Owner = this, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = panel
+        };
+        ok.Click += (_, _) => dlg.DialogResult = true;
+        dlg.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        return dlg.ShowDialog() == true ? box.Text : null;
     }
 
     private void Accept()
     {
-        if (_list.SelectedItem is not Row r) return;
-        SelectedSql = r.Entry.Sql;
-        DialogResult = true;
+        SelectedSql = Active.SelectedItem switch { HistoryRow h => h.Entry.Sql, BookmarkRow b => b.Bookmark.Sql, _ => null };
+        if (SelectedSql is not null) DialogResult = true;
     }
 }

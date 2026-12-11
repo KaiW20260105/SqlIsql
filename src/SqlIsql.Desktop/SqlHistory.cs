@@ -2,11 +2,11 @@ using System.IO;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace SqlIsql.Desktop;
 
-public enum ShareScope { None, Me, Everyone }
-
+/// <summary>One statement that was run on a connection (execution history).</summary>
 public sealed class SqlHistoryEntry
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -16,21 +16,36 @@ public sealed class SqlHistoryEntry
     public string Sql { get; set; } = "";
     public DateTime LastUsed { get; set; } = DateTime.Now;
     public int Runs { get; set; } = 1;
-    /// <summary>Shared entries show up for every connection of this user (and for all users when <see cref="Everyone"/>).</summary>
-    public bool Shared { get; set; }
-    /// <summary>Visible to every Windows user (stored in the machine-wide store).</summary>
-    public bool Everyone { get; set; }
-    /// <summary>Windows user that shared the entry with everyone.</summary>
-    public string? SharedBy { get; set; }
     /// <summary>Duration and row counts of the most recent run.</summary>
     public long? LastDurationMs { get; set; }
     public long? LastRowsReturned { get; set; }
     public long? LastRowsAffected { get; set; }
+
+    // Read from older files only; migrated into bookmarks on load and never written back.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Shared { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Bookmarked { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Description { get; set; }
+}
+
+/// <summary>A reusable script stored on its own, independent of the execution history.</summary>
+public sealed class SqlBookmark
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Sql { get; set; } = "";
+    public string Description { get; set; } = "";
+    /// <summary>The connection the script was copied from.</summary>
+    public string Label { get; set; } = "";
+    public DateTime Created { get; set; } = DateTime.Now;
+    /// <summary>Visible to every Windows user (stored in the machine-wide store).</summary>
+    public bool Everyone { get; set; }
+    /// <summary>Windows user that shared the script with everyone.</summary>
+    public string? SharedBy { get; set; }
 }
 
 /// <summary>
-/// Per-connection SQL history kept across sessions. Personal entries live in the user's profile; shared entries live
-/// in a machine-wide store (under ProgramData) that every Windows user on the machine can read and write.
+/// Execution history per connection (expires) and a separate list of bookmarked scripts (never expires). Personal data
+/// lives in the user's profile; scripts shared with everyone live in a machine-wide store (under ProgramData) that every
+/// Windows user can read, but only the user who shared a script may change or delete it.
 /// </summary>
 public sealed class SqlHistory
 {
@@ -39,21 +54,45 @@ public sealed class SqlHistory
     private const string MutexName = @"Global\SqlIsqlSharedSql";
 
     private readonly string _path;
+    private readonly string _bookmarksPath;
     private readonly string _sharedPath;
-    private List<SqlHistoryEntry> _items = [];
+    private readonly List<SqlHistoryEntry> _items;
+    private readonly List<SqlBookmark> _bookmarks;
 
     public static string UserName { get; } = Environment.UserName;
 
     public static string DefaultSharedPath { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SqlIsql", "shared-sql.json");
 
-    public SqlHistory(string path, string? sharedPath = null)
+    public SqlHistory(string path, string? sharedPath = null, string? bookmarksPath = null)
     {
         _path = path;
         _sharedPath = sharedPath ?? DefaultSharedPath;
-        _items = Load(path);
-
+        _bookmarksPath = bookmarksPath ?? Path.Combine(Path.GetDirectoryName(path)!, "sql-bookmarks.json");
+        _items = LoadList<SqlHistoryEntry>(path);
+        _bookmarks = LoadList<SqlBookmark>(_bookmarksPath);
+        MigrateLegacy();
     }
+
+    /// <summary>Older versions flagged history entries as bookmarked/shared; those become separate bookmarks.</summary>
+    private void MigrateLegacy()
+    {
+        var legacy = _items.Where(i => i.Shared || i.Bookmarked || !string.IsNullOrEmpty(i.Description)).ToList();
+        if (legacy.Count == 0) return;
+        foreach (var i in legacy)
+        {
+            if (_bookmarks.All(b => b.Id != i.Id))
+                _bookmarks.Add(new SqlBookmark { Id = i.Id, Sql = i.Sql, Description = i.Description ?? "", Label = i.Label, Created = i.LastUsed });
+            i.Shared = false;
+            i.Bookmarked = false;
+            i.Description = null;
+        }
+
+        Save();
+        SaveBookmarks();
+    }
+
+    // ----- Execution history -----
 
     public SqlHistoryEntry? Record(string key, string label, string sql)
     {
@@ -70,7 +109,7 @@ public sealed class SqlHistory
         {
             existing = new SqlHistoryEntry { Key = key, Label = label, Sql = sql };
             _items.Add(existing);
-            var surplus = _items.Where(i => i.Key == key && !i.Shared).OrderByDescending(i => i.LastUsed).Skip(MaxPerConnection).ToList();
+            var surplus = _items.Where(i => i.Key == key).OrderByDescending(i => i.LastUsed).Skip(MaxPerConnection).ToList();
             foreach (var s in surplus) _items.Remove(s);
         }
 
@@ -87,73 +126,104 @@ public sealed class SqlHistory
         Save();
     }
 
-    /// <summary>Entries for this connection plus every shared entry (from all users), newest first.</summary>
-    public List<SqlHistoryEntry> For(string key) =>
-        _items.Where(i => i.Key == key || i.Shared).Concat(Load(_sharedPath).Select(s => { s.Shared = true; s.Everyone = true; return s; }))
-            .OrderByDescending(i => i.LastUsed).ToList();
+    /// <summary>What ran on this connection, newest first.</summary>
+    public List<SqlHistoryEntry> For(string key) => _items.Where(i => i.Key == key).OrderByDescending(i => i.LastUsed).ToList();
 
-    /// <summary>Removes personal entries not used within <paramref name="days"/> days. Shared entries are kept.</summary>
+    /// <summary>Removes history not used within <paramref name="days"/> days. Bookmarks are never removed.</summary>
     public void Purge(int days)
     {
         if (days <= 0) return;
         var cutoff = DateTime.Now.AddDays(-days);
-        if (_items.RemoveAll(i => !i.Shared && i.LastUsed < cutoff) > 0) Save();
+        if (_items.RemoveAll(i => i.LastUsed < cutoff) > 0) Save();
     }
 
-    /// <summary>True when the current Windows user may change or delete the entry.</summary>
-    public static bool CanModify(SqlHistoryEntry entry) =>
-        !entry.Everyone || string.IsNullOrEmpty(entry.SharedBy) || string.Equals(entry.SharedBy, UserName, StringComparison.OrdinalIgnoreCase);
-
-    public static ShareScope ScopeOf(SqlHistoryEntry entry) => entry.Everyone ? ShareScope.Everyone : entry.Shared ? ShareScope.Me : ShareScope.None;
-
-    /// <summary>Changes who can see the entry. Returns false when the common store could not be updated.</summary>
-    public bool SetScope(SqlHistoryEntry entry, ShareScope scope)
+    public void Remove(SqlHistoryEntry entry)
     {
-        if (!CanModify(entry)) return false;
-        var current = ScopeOf(entry);
-        if (scope == current) return true;
-        if (scope == ShareScope.Everyone)
+        if (_items.Remove(entry)) Save();
+    }
+
+    // ----- Bookmarks -----
+
+    /// <summary>Own bookmarks plus every script shared by any user, newest first.</summary>
+    public List<SqlBookmark> Bookmarks() =>
+        _bookmarks.Concat(LoadList<SqlBookmark>(_sharedPath).Select(s => { s.Everyone = true; return s; }))
+            .OrderByDescending(b => b.Created).ToList();
+
+    /// <summary>Copies a script into the bookmarks (an identical personal bookmark is reused).</summary>
+    public SqlBookmark? AddBookmark(string sql, string label, string description = "")
+    {
+        sql = sql.Trim();
+        if (sql.Length == 0) return null;
+        var existing = _bookmarks.FirstOrDefault(b => b.Sql == sql);
+        if (existing is not null) return existing;
+        existing = new SqlBookmark { Sql = sql, Label = label, Description = description.Trim() };
+        _bookmarks.Add(existing);
+        SaveBookmarks();
+        return existing;
+    }
+
+    /// <summary>True when the current Windows user may change or delete the bookmark.</summary>
+    public static bool CanModify(SqlBookmark b) =>
+        !b.Everyone || string.IsNullOrEmpty(b.SharedBy) || string.Equals(b.SharedBy, UserName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Shares the bookmark with every Windows user (read-only for them) or makes it private again. False when not allowed or the common store could not be updated.</summary>
+    public bool SetShared(SqlBookmark b, bool shared)
+    {
+        if (!CanModify(b)) return false;
+        if (shared == b.Everyone) return true;
+        if (shared)
         {
-            var copy = new SqlHistoryEntry
-            {
-                Id = entry.Id, Key = entry.Key, Label = entry.Label, Sql = entry.Sql, LastUsed = entry.LastUsed, Runs = entry.Runs,
-                Shared = true, Everyone = true, SharedBy = UserName, LastDurationMs = entry.LastDurationMs, LastRowsReturned = entry.LastRowsReturned, LastRowsAffected = entry.LastRowsAffected
-            };
+            var copy = new SqlBookmark { Id = b.Id, Sql = b.Sql, Description = b.Description, Label = b.Label, Created = b.Created, Everyone = true, SharedBy = UserName };
             if (!UpdateShared(list => { list.RemoveAll(s => s.Id == copy.Id); list.Add(copy); })) return false;
-            _items.Remove(entry);
-            Save();
+            _bookmarks.Remove(b);
+        }
+        else
+        {
+            if (!UpdateShared(list => list.RemoveAll(s => s.Id == b.Id))) return false;
+            b.Everyone = false;
+            b.SharedBy = null;
+            _bookmarks.Add(b);
+        }
+
+        SaveBookmarks();
+        return true;
+    }
+
+    public bool SetDescription(SqlBookmark b, string description)
+    {
+        if (!CanModify(b)) return false;
+        description = description.Trim();
+        if (b.Everyone)
+        {
+            if (!UpdateShared(list => { foreach (var s in list.Where(s => s.Id == b.Id)) s.Description = description; })) return false;
+            b.Description = description;
             return true;
         }
 
-        if (current == ShareScope.Everyone)
-        {
-            if (!UpdateShared(list => list.RemoveAll(s => s.Id == entry.Id))) return false;
-            _items.Add(entry);
-        }
-
-        entry.Everyone = false;
-        entry.SharedBy = null;
-        entry.Shared = scope == ShareScope.Me;
-        Save();
+        b.Description = description;
+        SaveBookmarks();
         return true;
     }
 
-    public bool Remove(SqlHistoryEntry entry)
+    public bool RemoveBookmark(SqlBookmark b)
     {
-        if (!CanModify(entry)) return false;
-        if (entry.Everyone) return UpdateShared(list => list.RemoveAll(s => s.Id == entry.Id));
-        _items.Remove(entry);
-        Save();
+        if (!CanModify(b)) return false;
+        if (b.Everyone) return UpdateShared(list => list.RemoveAll(s => s.Id == b.Id));
+        _bookmarks.Remove(b);
+        SaveBookmarks();
         return true;
     }
-    private static List<SqlHistoryEntry> Load(string path)
+
+    // ----- Storage -----
+
+    private static List<T> LoadList<T>(string path)
     {
         try
         {
             if (File.Exists(path))
             {
                 using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                return JsonSerializer.Deserialize<List<SqlHistoryEntry>>(fs) ?? [];
+                return JsonSerializer.Deserialize<List<T>>(fs) ?? [];
             }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -163,12 +233,16 @@ public sealed class SqlHistory
         return [];
     }
 
-    private void Save()
+    private void Save() => SaveList(_path, _items);
+
+    private void SaveBookmarks() => SaveList(_bookmarksPath, _bookmarks);
+
+    private static void SaveList<T>(string path, List<T> list)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            File.WriteAllText(_path, JsonSerializer.Serialize(_items, Json));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(list, Json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -176,7 +250,7 @@ public sealed class SqlHistory
     }
 
     /// <summary>Read-modify-write of the machine-wide store, serialized across processes and users.</summary>
-    private bool UpdateShared(Action<List<SqlHistoryEntry>> change)
+    private bool UpdateShared(Action<List<SqlBookmark>> change)
     {
         Mutex? mutex = null;
         var owned = false;
@@ -189,7 +263,7 @@ public sealed class SqlHistory
             if (!owned) return false;
 
             EnsureSharedFolder();
-            var list = Load(_sharedPath);
+            var list = LoadList<SqlBookmark>(_sharedPath);
             change(list);
             File.WriteAllText(_sharedPath, JsonSerializer.Serialize(list, Json));
             return true;

@@ -12,6 +12,51 @@ public partial class MainWindow
 
     private TextEditor? CurrentEditor => Current?.Editor;
 
+    private static readonly HashSet<string> LeadingKeywords = new(StringComparer.OrdinalIgnoreCase)
+        { "select", "distinct", "top", "by", "where", "and", "or", "on", "set", "having", "not", "when", "then", "else", "case", "from", "join", "as", "by", "in" };
+
+    /// <summary>Inserts a column name at the caret, adding ", " when it sits next to another column name.</summary>
+    private void InsertColumnName(string name)
+    {
+        if (CurrentEditor is not { } ed) return;
+        var doc = ed.Document;
+        var start = ed.SelectionStart;
+        var end = start + ed.SelectionLength;
+
+        var b = start;
+        while (b > 0 && char.IsWhiteSpace(doc.GetCharAt(b - 1))) b--;
+        var needsLead = false;
+        if (b > 0)
+        {
+            var c = doc.GetCharAt(b - 1);
+            if (char.IsLetterOrDigit(c) || c == '_' || c == ']' || c == '"' || c == ')')
+            {
+                var w = b;
+                while (w > 0 && (char.IsLetterOrDigit(doc.GetCharAt(w - 1)) || doc.GetCharAt(w - 1) == '_')) w--;
+                needsLead = !(c != ']' && c != '"' && c != ')' && LeadingKeywords.Contains(doc.GetText(w, b - w)));
+            }
+        }
+
+        var a = end;
+        while (a < doc.TextLength && char.IsWhiteSpace(doc.GetCharAt(a))) a++;
+        var needsTrail = false;
+        if (a < doc.TextLength)
+        {
+            var c = doc.GetCharAt(a);
+            if (char.IsLetterOrDigit(c) || c == '_' || c == '[' || c == '"')
+            {
+                var e = a;
+                while (e < doc.TextLength && (char.IsLetterOrDigit(doc.GetCharAt(e)) || doc.GetCharAt(e) == '_')) e++;
+                needsTrail = !(c != '[' && c != '"' && LeadingKeywords.Contains(doc.GetText(a, e - a)));
+            }
+        }
+
+        var text = (needsLead ? ", " : "") + name + (needsTrail ? ", " : "");
+        doc.Replace(start, end - start, text);
+        ed.CaretOffset = start + text.Length - (needsTrail ? 2 : 0);
+        ed.Focus();
+    }
+
     private void MenuEdit_SubmenuOpened(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource != sender) return;
