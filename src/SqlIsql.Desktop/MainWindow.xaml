@@ -32,6 +32,8 @@
                 <MenuItem x:Name="EditFindNextItem" Header="Find _Next" InputGestureText="F3" Click="EditFindNext_Click" />
                 <MenuItem x:Name="EditGoToItem" Header="_Go To..." InputGestureText="Ctrl+G" Click="EditGoTo_Click" />
                 <MenuItem x:Name="EditCompleterItem" Header="Open Text Comp_leter" InputGestureText="Ctrl+Space" Click="EditCompleter_Click" />
+                <Separator />
+                <MenuItem x:Name="EditBookmarkItem" Header="_Bookmark Selection..." Click="EditBookmark_Click" />
             </MenuItem>
             <MenuItem Header="_Connection">
                                 <MenuItem x:Name="MenuConnect" Header="_Connect..." InputGestureText="F11" Click="Connect_Click" />

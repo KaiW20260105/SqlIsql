@@ -70,6 +70,7 @@ public partial class MainWindow
         EditPasteItem.IsEnabled = ed is not null && Clipboard.ContainsText();
         EditFindItem.IsEnabled = EditGoToItem.IsEnabled = EditCompleterItem.IsEnabled = ed is not null;
         EditFindNextItem.IsEnabled = ed is not null;
+        EditBookmarkItem.IsEnabled = hasSelection;
     }
 
     private void EditUndo_Click(object sender, RoutedEventArgs e) => FocusAfter(ed => ed.Undo());
@@ -82,6 +83,47 @@ public partial class MainWindow
     private void EditFindNext_Click(object sender, RoutedEventArgs e) => FindNext(backward: false);
     private void EditGoTo_Click(object sender, RoutedEventArgs e) => ShowGoTo();
     private void EditCompleter_Click(object sender, RoutedEventArgs e) => FocusAfter(_ => Current?.Completion?.ShowManual());
+    private void EditBookmark_Click(object sender, RoutedEventArgs e) => BookmarkSelection();
+
+    /// <summary>Saves the highlighted script as a bookmark (kept on every connection and never expired).</summary>
+    private void BookmarkSelection()
+    {
+        if (Current is not { } tab) return;
+        var sql = tab.Editor.SelectedText.Trim();
+        if (sql.Length == 0)
+        {
+            MessageBox.Show(this, "Highlight the script in the editor that you want to bookmark.", "Bookmark", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var description = SqlHistoryDialog.PromptDescription(this, "");
+        if (description is null) return;
+        var bookmark = _history.AddBookmark(sql, HistoryKey(tab)?.Label ?? "", description);
+        if (bookmark is null) return;
+        if (description.Trim().Length > 0 && bookmark.Description.Length == 0) _history.SetDescription(bookmark, description);
+        MessageBox.Show(this, "Bookmarked. Open SQL History (F4) and choose the Bookmarks tab to use or edit it.", "Bookmark", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void AttachEditorMenu(QueryTab tab)
+    {
+        var menu = new ContextMenu();
+        var cut = new MenuItem { Header = "Cu_t", InputGestureText = "Ctrl+X" };
+        var copy = new MenuItem { Header = "_Copy", InputGestureText = "Ctrl+C" };
+        var paste = new MenuItem { Header = "_Paste", InputGestureText = "Ctrl+V" };
+        var bookmark = new MenuItem { Header = "_Bookmark Selection..." };
+        cut.Click += (_, _) => tab.Editor.Cut();
+        copy.Click += (_, _) => tab.Editor.Copy();
+        paste.Click += (_, _) => tab.Editor.Paste();
+        bookmark.Click += (_, _) => BookmarkSelection();
+        foreach (var i in new Control[] { cut, copy, paste, new Separator(), bookmark }) menu.Items.Add(i);
+        menu.Opened += (_, _) =>
+        {
+            var has = tab.Editor.SelectionLength > 0;
+            cut.IsEnabled = copy.IsEnabled = bookmark.IsEnabled = has;
+            paste.IsEnabled = Clipboard.ContainsText();
+        };
+        tab.Editor.ContextMenu = menu;
+    }
 
     private void FocusAfter(Action<TextEditor> act)
     {

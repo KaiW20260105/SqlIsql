@@ -71,6 +71,7 @@ public sealed class UserSettings
     public string? AsaHost { get; set; }
     public string? AsaServerName { get; set; }
     public string? AsaDatabaseName { get; set; }
+    public string? AsaExtraParams { get; set; }
     public string? AsaDsnName { get; set; }
     public string? AsaDsnFile { get; set; }
     public bool AsaUseFile { get; set; }

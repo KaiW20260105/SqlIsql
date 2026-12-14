@@ -11,6 +11,9 @@ public sealed record AsaConnectionInfo(string? DsnName, string? DsnFile, string 
     public string? DatabaseName { get; init; }
     public string? DriverName { get; init; }
 
+    /// <summary>Extra ODBC connection parameters (e.g. AUTH=..., APP=...), appended as typed. May contain secrets.</summary>
+    public string? ExtraParams { get; init; }
+
     public string DisplayName => !string.IsNullOrWhiteSpace(Host) ? Host! : !string.IsNullOrWhiteSpace(DsnName) ? DsnName! : System.IO.Path.GetFileNameWithoutExtension(DsnFile ?? "") is { Length: > 0 } f ? f : "ASA";
 
     /// <summary>Built at connect time only; contains the password and must never be logged or shown.</summary>
@@ -34,6 +37,7 @@ public sealed record AsaConnectionInfo(string? DsnName, string? DsnFile, string 
             parts.Add(!string.IsNullOrWhiteSpace(DsnName) ? $"DSN={Escape(DsnName!.Trim())}" : $"FILEDSN={Escape(DsnFile!.Trim())}");
         if (!string.IsNullOrWhiteSpace(UserId)) parts.Add($"UID={Escape(UserId.Trim())}");
         if (!string.IsNullOrEmpty(Password)) parts.Add($"PWD={Escape(Password)}");
+        if (!string.IsNullOrWhiteSpace(ExtraParams)) parts.Add(ExtraParams.Trim().Trim(';'));
         // Block fetching, like dbisql/JDBC: the driver pulls many rows per round trip instead of ~10.
         if (prefetch) parts.Add("Prefetch=Always;PrefetchRows=1000;PrefetchBuffer=4M");
         return string.Join(';', parts);

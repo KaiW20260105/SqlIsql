@@ -189,6 +189,23 @@ public sealed class SqlHistory
         return true;
     }
 
+    public bool SetSql(SqlBookmark b, string sql)
+    {
+        if (!CanModify(b)) return false;
+        sql = sql.Trim();
+        if (sql.Length == 0) return false;
+        if (b.Everyone)
+        {
+            if (!UpdateShared(list => { foreach (var s in list.Where(s => s.Id == b.Id)) s.Sql = sql; })) return false;
+            b.Sql = sql;
+            return true;
+        }
+
+        b.Sql = sql;
+        SaveBookmarks();
+        return true;
+    }
+
     public bool SetDescription(SqlBookmark b, string description)
     {
         if (!CanModify(b)) return false;

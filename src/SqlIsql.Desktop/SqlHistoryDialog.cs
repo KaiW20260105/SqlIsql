@@ -35,24 +35,29 @@ public sealed class SqlHistoryDialog : Window
     private readonly string _key;
     private readonly string _label;
     private readonly TextBox _filter = new() { Margin = new Thickness(0, 0, 0, 6), Padding = new Thickness(2) };
-    private readonly ListView _historyList = new() { Height = 300, SelectionMode = SelectionMode.Single };
-    private readonly ListView _bookmarkList = new() { Height = 300, SelectionMode = SelectionMode.Single };
-    private readonly TabControl _tabs = new() { Margin = new Thickness(0, 0, 0, 6) };
+    private readonly ListView _historyList = new() { SelectionMode = SelectionMode.Single };
+    private readonly ListView _bookmarkList = new() { SelectionMode = SelectionMode.Single };
+    private readonly TabControl _tabs = new();
     private readonly TextBox _preview = new()
     {
-        IsReadOnly = true, Height = 130, Margin = new Thickness(0, 6, 0, 0), FontFamily = new FontFamily("Consolas"),
+        IsReadOnly = true, MinHeight = 40, FontFamily = new FontFamily("Consolas"),
         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AcceptsReturn = true
     };
     private readonly Button _insert = Btn("_Insert");
     private readonly Button _addBookmark = Btn("_Bookmark");
     private readonly Button _describe = Btn("De_scribe...");
     private readonly Button _share = Btn("_Share...");
+    private readonly Button _save = Btn("Sa_ve SQL");
     private readonly Button _delete = Btn("_Delete");
+    private BookmarkRow? _shown;
+    private ListView? _shownList;
+    private bool _loading;
+    private bool _reverting;
     private readonly TextBlock _hint = new() { Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
 
     private static Button Btn(string text) => new() { Content = text, Width = 90, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(0, 4, 0, 4) };
 
-    private bool OnBookmarks => _tabs.SelectedIndex == 1;
+    private bool OnBookmarks => _tabs.SelectedIndex == 0;
     private ListView Active => OnBookmarks ? _bookmarkList : _historyList;
 
     /// <summary>SQL to insert into the editor when the user chooses Insert.</summary>
@@ -79,29 +84,49 @@ public sealed class SqlHistoryDialog : Window
         keep.Children.Add(new TextBlock { Text = " days (older history is removed when the app starts; bookmarks are never removed)", VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.DimGray });
         Title = $"SQL History - {label}";
         Width = 920;
-        SizeToContent = SizeToContent.Height;
+        Height = 700;
+        MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
 
         BuildHistoryView();
         BuildBookmarkView();
-        _tabs.Items.Add(new TabItem { Header = "History", Content = _historyList });
         _tabs.Items.Add(new TabItem { Header = "Bookmarks", Content = _bookmarkList });
+        _tabs.Items.Add(new TabItem { Header = "History", Content = _historyList });
+        _tabs.SelectedIndex = 0;
 
         var close = new Button { Content = "Close", IsCancel = true, Width = 90, Padding = new Thickness(0, 4, 0, 4) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
         _insert.IsDefault = true;
-        foreach (var b in new Button[] { _insert, _addBookmark, _describe, _share, _delete, close }) buttons.Children.Add(b);
+        foreach (var b in new Button[] { _insert, _addBookmark, _describe, _save, _share, _delete, close }) buttons.Children.Add(b);
 
-        var root = new StackPanel { Margin = new Thickness(12) };
-        root.Children.Add(_tabs);
-        root.Children.Add(new TextBlock { Text = "Filter:", Margin = new Thickness(0, 0, 0, 2) });
-        root.Children.Add(_filter);
-        root.Children.Add(_preview);
-        root.Children.Add(_hint);
-        root.Children.Add(keep);
-        root.Children.Add(buttons);
+        // The list (top) and SQL editor (bottom) share the window height; drag the splitter between them to resize.
+        var root = new Grid { Margin = new Thickness(12) };
+        foreach (var h in new[] { GridLength.Auto, new GridLength(3, GridUnitType.Star), GridLength.Auto, new GridLength(2, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto })
+            root.RowDefinitions.Add(new RowDefinition { Height = h });
+        root.RowDefinitions[1].MinHeight = 80;
+        root.RowDefinitions[3].MinHeight = 60;
+        var filterPanel = new StackPanel();
+        filterPanel.Children.Add(new TextBlock { Text = "Filter:", Margin = new Thickness(0, 0, 0, 2) });
+        filterPanel.Children.Add(_filter);
+        var splitter = new System.Windows.Controls.GridSplitter
+        {
+            Height = 6, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center,
+            ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            Background = Brushes.LightGray, Margin = new Thickness(0, 2, 0, 2), ToolTip = "Drag to resize the list and the SQL pane"
+        };
+        void Place(UIElement e, int row) { Grid.SetRow(e, row); root.Children.Add(e); }
+        Place(filterPanel, 0);
+        Place(_tabs, 1);
+        Place(splitter, 2);
+        Place(_preview, 3);
+        Place(_hint, 4);
+        Place(keep, 5);
+        Place(buttons, 6);
         Content = root;
+        _preview.TextChanged += (_, _) => { if (!_loading) UpdateSelection(); };
+        _save.Click += (_, _) => SavePending(confirm: false);
+        Closing += (_, e) => { if (!SavePending(confirm: true)) e.Cancel = true; };
 
         _filter.TextChanged += (_, _) => Reload();
         _tabs.SelectionChanged += (_, e) =>
@@ -109,8 +134,8 @@ public sealed class SqlHistoryDialog : Window
             if (e.OriginalSource != _tabs) return;
             Reload();
         };
-        _historyList.SelectionChanged += (_, _) => UpdateSelection();
-        _bookmarkList.SelectionChanged += (_, _) => UpdateSelection();
+        _historyList.SelectionChanged += (_, _) => { if (!_reverting && SavePending(confirm: true)) UpdateSelection(); };
+        _bookmarkList.SelectionChanged += (_, _) => { if (!_reverting && SavePending(confirm: true)) UpdateSelection(); };
         _historyList.MouseDoubleClick += (_, _) => Accept();
         _bookmarkList.MouseDoubleClick += (_, _) => Accept();
         _insert.Click += (_, _) => Accept();
@@ -119,13 +144,13 @@ public sealed class SqlHistoryDialog : Window
         {
             if (_historyList.SelectedItem is not HistoryRow r) return;
             var b = _history.AddBookmark(r.Entry.Sql, r.Entry.Label);
-            _tabs.SelectedIndex = 1;
+            _tabs.SelectedIndex = 0;
             Reload(b);
         };
         _describe.Click += (_, _) =>
         {
             if (_bookmarkList.SelectedItem is not BookmarkRow r) return;
-            var text = PromptDescription(r.Bookmark.Description);
+            var text = PromptDescription(this, r.Bookmark.Description);
             if (text is null) return;
             if (!_history.SetDescription(r.Bookmark, text)) Warn("The description could not be saved.");
             Reload(r.Bookmark);
@@ -210,6 +235,9 @@ public sealed class SqlHistoryDialog : Window
 
     private void Reload(object? select = null)
     {
+        SavePending(confirm: true);
+        _shown = null;
+        _shownList = null;
         var filter = _filter.Text.Trim();
         bool Match(string sql, string description = "") =>
             filter.Length == 0 || sql.Contains(filter, StringComparison.OrdinalIgnoreCase) || description.Contains(filter, StringComparison.OrdinalIgnoreCase);
@@ -226,7 +254,7 @@ public sealed class SqlHistoryDialog : Window
         }
 
         _hint.Text = OnBookmarks
-            ? "Reusable scripts, available on every connection and never removed automatically. Describe adds a note. Share with other users lets everyone on this machine use a script, but only the person who shared it can change or delete it. Double-click or press Insert to add the SQL to the editor."
+            ? "Reusable scripts, available on every connection and never removed automatically. Describe adds a note. Edit the SQL in the lower pane and click Save SQL (drag the bar between the panes to resize them). Share with other users lets everyone on this machine use a script, but only the person who shared it can change or delete it. Double-click or press Insert to add the SQL to the editor."
             : "Every SQL statement run on this connection, with when it ran, how long it took and the rows returned or affected. Click Bookmark to copy a statement into the Bookmarks tab. Double-click or press Insert to add the SQL to the editor.";
         _addBookmark.Visibility = OnBookmarks ? Visibility.Collapsed : Visibility.Visible;
         _describe.Visibility = _share.Visibility = OnBookmarks ? Visibility.Visible : Visibility.Collapsed;
@@ -236,14 +264,52 @@ public sealed class SqlHistoryDialog : Window
     private void UpdateSelection()
     {
         var row = Active.SelectedItem;
-        _preview.Text = row switch { HistoryRow h => h.Entry.Sql, BookmarkRow b => b.Bookmark.Sql, _ => "" };
-        _insert.IsEnabled = _addBookmark.IsEnabled = row is not null;
         var editable = row is BookmarkRow br && SqlHistory.CanModify(br.Bookmark);
+        if (!ReferenceEquals(row as BookmarkRow, _shown) || !ReferenceEquals(_shownList, Active))
+        {
+            _loading = true;
+            _preview.Text = row switch { HistoryRow h => h.Entry.Sql, BookmarkRow b => b.Bookmark.Sql, _ => "" };
+            _loading = false;
+            _shown = row as BookmarkRow;
+            _shownList = Active;
+        }
+
+        _preview.IsReadOnly = !editable;
+        _save.Visibility = OnBookmarks ? Visibility.Visible : Visibility.Collapsed;
+        _save.IsEnabled = IsDirty();
+        _insert.IsEnabled = _addBookmark.IsEnabled = row is not null;
         _describe.IsEnabled = _share.IsEnabled = editable;
         _delete.IsEnabled = OnBookmarks ? editable : row is not null;
     }
 
-    private string? PromptDescription(string current)
+    private bool IsDirty() =>
+        _shown is { } s && SqlHistory.CanModify(s.Bookmark) && _preview.Text.Trim().Length > 0 && _preview.Text.Trim() != s.Bookmark.Sql;
+
+    /// <summary>Saves edits made to the shown bookmark. Returns false when the user cancels or the save fails.</summary>
+    private bool SavePending(bool confirm)
+    {
+        if (!IsDirty()) return true;
+        var shown = _shown!;
+        if (confirm)
+        {
+            var answer = MessageBox.Show(this, "Save your changes to this bookmarked SQL?", "SQL History", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.No) return true;
+            if (answer == MessageBoxResult.Cancel)
+            {
+                _reverting = true;
+                try { if (!ReferenceEquals(_bookmarkList.SelectedItem, shown) && _bookmarkList.Items.Contains(shown)) _bookmarkList.SelectedItem = shown; }
+                finally { _reverting = false; }
+                return false;
+            }
+        }
+
+        if (!_history.SetSql(shown.Bookmark, _preview.Text)) { Warn("The SQL could not be saved."); return false; }
+        _shown = null;
+        Reload(shown.Bookmark);
+        return true;
+    }
+
+    internal static string? PromptDescription(Window owner, string current)
     {
         var box = new TextBox { Text = current, Padding = new Thickness(2), Margin = new Thickness(0, 4, 0, 10) };
         var ok = new Button { Content = "OK", IsDefault = true, Width = 80, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(0, 4, 0, 4) };
@@ -257,7 +323,7 @@ public sealed class SqlHistoryDialog : Window
         panel.Children.Add(buttons);
         var dlg = new Window
         {
-            Title = "Describe SQL", Width = 440, SizeToContent = SizeToContent.Height, Owner = this, ShowInTaskbar = false,
+            Title = "Describe SQL", Width = 440, SizeToContent = SizeToContent.Height, Owner = owner, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = panel
         };
         ok.Click += (_, _) => dlg.DialogResult = true;
@@ -267,6 +333,7 @@ public sealed class SqlHistoryDialog : Window
 
     private void Accept()
     {
+        if (!SavePending(confirm: true)) return;
         SelectedSql = Active.SelectedItem switch { HistoryRow h => h.Entry.Sql, BookmarkRow b => b.Bookmark.Sql, _ => null };
         if (SelectedSql is not null) DialogResult = true;
     }

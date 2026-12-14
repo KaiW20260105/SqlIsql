@@ -346,6 +346,7 @@ public partial class MainWindow : Window
                 tab.Editor.Focus();
             }), System.Windows.Threading.DispatcherPriority.Input)), true);
         tab.ApplyFonts(_settings);
+        AttachEditorMenu(tab);
         tab.ZoomRequested += (editor, delta) => ZoomFont(editor, delta);
         tab.ScriptModifiedChanged += () => UpdateTabHeader(tab);
         var close = new Button { Content = "X", ToolTip = "Close tab", FontWeight = FontWeights.Bold, Padding = new Thickness(4, 0, 4, 0), Margin = new Thickness(6, 0, 0, 0), BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent };
@@ -995,7 +996,7 @@ public partial class MainWindow : Window
 
         tab.Running = new CancellationTokenSource();
         CancelButton.IsEnabled = true;
-        ExecuteButton.IsEnabled = false;
+        ExecuteButton.IsEnabled = ExecuteSelectedButton.IsEnabled = false;
         ExecutionStatus.Text = "Executing...";
         UpdateConnectButtons(tab);
         try
@@ -1017,7 +1018,7 @@ public partial class MainWindow : Window
             tab.Running = null;
             tab.Completion?.MarkStale(sql);
             CancelButton.IsEnabled = false;
-            ExecuteButton.IsEnabled = true;
+            ExecuteButton.IsEnabled = ExecuteSelectedButton.IsEnabled = true;
             RefreshStatus();
         }
     }
@@ -1038,7 +1039,7 @@ public partial class MainWindow : Window
 
         tab.Running = new CancellationTokenSource();
         CancelButton.IsEnabled = true;
-        ExecuteButton.IsEnabled = false;
+        ExecuteButton.IsEnabled = ExecuteSelectedButton.IsEnabled = false;
         ExecutionStatus.Text = "Executing...";
         UpdateConnectButtons(tab);
         try
@@ -1067,7 +1068,7 @@ public partial class MainWindow : Window
             tab.Running = null;
             tab.Completion?.MarkStale(sql);
             CancelButton.IsEnabled = false;
-            ExecuteButton.IsEnabled = true;
+            ExecuteButton.IsEnabled = ExecuteSelectedButton.IsEnabled = true;
             RefreshStatus();
         }
     }
