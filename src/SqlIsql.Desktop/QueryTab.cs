@@ -29,8 +29,9 @@ public sealed class QueryTab : TabItem
     public string? StorePid { get; set; }
     public string? StoreName { get; set; }
 
-    /// <summary>Prominent text such as "PID 1234 - Store name", or null when not connected through a store.</summary>
-    public string? PidLabel => StorePid is null ? null : $"PID {StorePid}" + (string.IsNullOrWhiteSpace(StoreName) ? "" : $" - {StoreName}");
+    /// <summary>Prominent text such as "PID 1234 - Store name (ON)", or null when not connected through a store.</summary>
+    public string? PidLabel => StorePid is null ? null : $"PID {StorePid}" + (string.IsNullOrWhiteSpace(StoreName) ? "" : $" - {StoreName}")
+        + (StoreDirectory.ProvinceOf(StorePid) is { } province ? $" ({province})" : "");
 
     /// <summary>File the editor text was loaded from / last saved to; null for a scratch tab.</summary>
     public string? ScriptPath { get; set; }
@@ -101,18 +102,9 @@ public sealed class QueryTab : TabItem
         UpdateHeader(null);
     }
 
-    private static bool IsInGrid(DependencyObject? d)
-    {
-        for (; d is not null; d = d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
-            if (d is DataGrid) return true;
-        return false;
-    }
-
     private void OnWheel(bool editor, System.Windows.Input.MouseWheelEventArgs e)
     {
         if ((System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) == 0) return;
-        // Over a result grid, Ctrl+wheel scrolls horizontally (handled by the grid) instead of zooming.
-        if (!editor && IsInGrid(e.OriginalSource as DependencyObject)) return;
         e.Handled = true;
         ZoomRequested?.Invoke(editor, e.Delta);
     }

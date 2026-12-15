@@ -9,6 +9,24 @@ public static class ChangeLog
 
     private static readonly Release[] Releases =
     [
+        new(new Version(1, 0, 348, 3),
+        [
+            "Result grid: Ctrl + mouse wheel zooms in / out and Shift + mouse wheel scrolls sideways.",
+        ]),
+        new(new Version(1, 0, 348, 2),
+        [
+            "The title bar and status bar show the store's province code after the PID and store name.",
+        ]),
+        new(new Version(1, 0, 348, 1),
+        [
+            "Result grid: right-click > Generate creates INSERT, UPDATE or DELETE scripts (enabled when the result comes from one table).",
+            "Bookmark selected editor text (right-click > Bookmark Selection). In the F4 window, Bookmarks is the first tab, the top and bottom panes can be resized and a bookmark's SQL can be edited.",
+            "Execute and Run Selected are both disabled while a script runs.",
+            "Ctrl + mouse wheel scrolls a result grid sideways.",
+            "Connect (F11) opens Connect by Store PID when the Store Exports spreadsheet is present; Ctrl+F11 opens the normal Sybase / SQL Server connect window.",
+            "Store Machines (Ctrl+Shift+M, toolbar button and Connection menu, shown only when the spreadsheet is present) lists machines of any PID with a PID filter.",
+            "SQL Anywhere connect window: optional extra connection parameters (for example AUTH=...).",
+        ]),
         new(new Version(1, 0, 342, 600),
         [
             "New Edit menu: Undo, Redo, Cut, Copy, Paste, Delete, Find/Replace (Ctrl+F), Find Next (F3), Go To line (Ctrl+G) and Open Text Completer (Ctrl+Space).",

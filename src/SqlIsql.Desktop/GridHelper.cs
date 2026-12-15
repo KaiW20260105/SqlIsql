@@ -196,13 +196,14 @@ internal static class GridHelper
         grid.Sorting += (_, _) => grid.Dispatcher.BeginInvoke(new Action(() => Renumber(grid)), System.Windows.Threading.DispatcherPriority.Background);
     }
 
-    /// <summary>Ctrl+wheel always scrolls sideways. Plain wheel scrolls sideways when all rows fit vertically, otherwise up/down.</summary>
+    /// <summary>Shift+wheel always scrolls sideways; plain wheel scrolls sideways when all rows fit vertically, otherwise up/down. Ctrl+wheel (zoom) is left alone.</summary>
     private static void AttachWheelScroll(DataGrid grid)
     {
         grid.PreviewMouseWheel += (_, e) =>
         {
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
             var sv = FindScrollViewer(grid);
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             {
                 if (sv is null) return;
                 sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta);

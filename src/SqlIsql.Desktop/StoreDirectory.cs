@@ -84,6 +84,37 @@ public static partial class StoreDirectory
     private static List<StoreServer>? _cache;
     private static string? _cacheKey;
 
+    private static List<StoreServer>? LoadCached()
+    {
+        var file = FindExport();
+        if (file is null) return null;
+        var key = file + "|" + File.GetLastWriteTimeUtc(file).Ticks;
+        if (_cache is null || _cacheKey != key)
+        {
+            _cache = Load(file);
+            _cacheKey = key;
+        }
+
+        return _cache;
+    }
+
+    /// <summary>Province code of a store PID from the export; null when unknown or no export is available.</summary>
+    public static string? ProvinceOf(string? pid)
+    {
+        if (string.IsNullOrWhiteSpace(pid)) return null;
+        try
+        {
+            var list = LoadCached();
+            var p = list?.Where(s => s.Pid.Equals(pid, StringComparison.OrdinalIgnoreCase) && s.Province.Length > 0)
+                .OrderByDescending(s => s.Active).FirstOrDefault()?.Province;
+            return string.IsNullOrWhiteSpace(p) ? null : p;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The store whose server has this IP address (host text may carry a port, instance or tcp: prefix); null when unknown or no export is available.</summary>
     public static StoreServer? FindByHost(string? host)
     {
@@ -91,16 +122,8 @@ public static partial class StoreDirectory
         if (ip.Length == 0) return null;
         try
         {
-            var file = FindExport();
-            if (file is null) return null;
-            var key = file + "|" + File.GetLastWriteTimeUtc(file).Ticks;
-            if (_cache is null || _cacheKey != key)
-            {
-                _cache = Load(file);
-                _cacheKey = key;
-            }
-
-            var matches = _cache.Where(s => s.IpAddress.Equals(ip, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (LoadCached() is not { } cache) return null;
+            var matches = cache.Where(s => s.IpAddress.Equals(ip, StringComparison.OrdinalIgnoreCase)).ToList();
             return matches.FirstOrDefault(s => s.Active) ?? matches.FirstOrDefault();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
