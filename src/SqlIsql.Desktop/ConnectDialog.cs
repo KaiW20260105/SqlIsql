@@ -194,7 +194,7 @@ public sealed class ConnectDialog : Window
         return true;
     }
 
-    public ConnectDialog(UserSettings settings)
+    public ConnectDialog(UserSettings settings, bool startWithStorePicker = false)
     {
         _settings = settings;
         Title = "Connect";
@@ -258,6 +258,14 @@ public sealed class ConnectDialog : Window
         ok.Click += (_, _) => Accept();
         panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } });
         Content = panel;
+
+        // With a PID spreadsheet present, open the store picker straight away; cancelling it closes the dialog.
+        if (startWithStorePicker && storeFile is not null)
+            ContentRendered += (_, _) =>
+            {
+                PickStore(storeFile);
+                if (_store is null) DialogResult = false;
+            };
     }
 
     private StoreServer? _store;

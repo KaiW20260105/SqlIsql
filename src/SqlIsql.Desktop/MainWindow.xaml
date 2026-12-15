@@ -36,8 +36,10 @@
                 <MenuItem x:Name="EditBookmarkItem" Header="_Bookmark Selection..." Click="EditBookmark_Click" />
             </MenuItem>
             <MenuItem Header="_Connection">
-                                <MenuItem x:Name="MenuConnect" Header="_Connect..." InputGestureText="F11" Click="Connect_Click" />
+                                <MenuItem x:Name="MenuConnect" Header="_Connect (Store PID)..." InputGestureText="F11" Click="Connect_Click" />
+                                <MenuItem x:Name="MenuConnectStandard" Header="Connect to Sybase / _SQL Server..." InputGestureText="Ctrl+F11" Click="ConnectStandard_Click" />
                                 <MenuItem x:Name="MenuDisconnect" Header="_Disconnect" InputGestureText="F12" Click="Disconnect_Click" />
+                <MenuItem x:Name="MenuStoreMachines" Header="Store _Machines..." InputGestureText="Ctrl+Shift+M" Click="StoreMachines_Click" Visibility="Collapsed" />
                 <Separator />
                 <MenuItem Header="Connection _History..." Click="History_Click" />
             </MenuItem>
@@ -75,6 +77,7 @@
                 </WrapPanel.Resources>
                 <Button x:Name="ConnectButton" Content="Connect..." Click="Connect_Click" ToolTip="Connect the current tab (F11)" />
                 <Button x:Name="DisconnectButton" Content="Disconnect" Click="Disconnect_Click" ToolTip="Disconnect the current tab (F12)" />
+                <Button x:Name="StoreMachinesButton" Content="Store Machines..." Click="StoreMachines_Click" ToolTip="List the machines of a store PID (Ctrl+Shift+M)" Visibility="Collapsed" />
                 <Border Width="1" Margin="6,2" Background="{x:Static SystemColors.ControlDarkBrush}" />
                 <Button x:Name="ExecuteButton" Content="Execute (F5)" ToolTip="Run everything in the editor" Click="Execute_Click" />
                 <Button x:Name="ExecuteSelectedButton" Content="Run Selected (F9)" ToolTip="Run only the selected text" Click="ExecuteSelected_Click" />

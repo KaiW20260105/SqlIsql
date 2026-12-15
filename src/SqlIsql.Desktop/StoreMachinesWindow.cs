@@ -10,9 +10,15 @@ public sealed class StoreMachinesWindow : Window
 {
     private readonly DataGrid _grid;
 
-    public StoreMachinesWindow(string file, string pid, string storeName)
+    /// <summary>Opens the machine list without a store chosen; the PID box at the top filters every store in the export.</summary>
+    public StoreMachinesWindow(string file) : this(file, null, "")
     {
-        Title = $"PID {pid} - {storeName}";
+    }
+
+    public StoreMachinesWindow(string file, string? pid, string storeName)
+    {
+        var direct = pid is null;
+        Title = direct ? "Store machines" : $"PID {pid} - {storeName}";
         Width = 1050;
         Height = 420;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -27,6 +33,12 @@ public sealed class StoreMachinesWindow : Window
         _grid.Resources[System.Windows.SystemColors.InactiveSelectionHighlightTextBrushKey] = System.Windows.Media.Brushes.Black;
         void Col(string header, string path, double width) =>
             _grid.Columns.Add(new DataGridTextColumn { Header = header, Binding = new System.Windows.Data.Binding(path), Width = width });
+        if (direct)
+        {
+            Col("PID", nameof(StoreMachine.Pid), 55);
+            Col("Store", nameof(StoreMachine.StoreName), 160);
+        }
+
         Col("Machine", nameof(StoreMachine.MachineName), 90);
         Col("IP address", nameof(StoreMachine.IpAddress), 130);
         Col("Memory", nameof(StoreMachine.Memory), 70);
@@ -83,6 +95,18 @@ public sealed class StoreMachinesWindow : Window
         var root = new DockPanel { Margin = new Thickness(12) };
         DockPanel.SetDock(bottom, Dock.Bottom);
         root.Children.Add(bottom);
+        var filter = new TextBox { Margin = new Thickness(0, 0, 0, 8), Width = 160, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "Filter by PID or store name" };
+        if (direct)
+        {
+            var filterRow = new DockPanel { Margin = new Thickness(0, 0, 0, 0) };
+            var label = new TextBlock { Text = "PID filter:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 8) };
+            DockPanel.SetDock(label, Dock.Left);
+            filterRow.Children.Add(label);
+            filterRow.Children.Add(filter);
+            DockPanel.SetDock(filterRow, Dock.Top);
+            root.Children.Add(filterRow);
+        }
+
         root.Children.Add(_grid);
         Content = root;
 
@@ -101,10 +125,20 @@ public sealed class StoreMachinesWindow : Window
         {
             try
             {
-                var machines = StoreDirectory.LoadMachines(file, pid);
-                _grid.ItemsSource = machines;
-                if (machines.Count > 0) _grid.SelectedIndex = 0;
-                status.Text = $"{machines.Count} machines. Ctrl+C or Copy IP copies the selected IP address(es).";
+                var all = StoreDirectory.LoadMachines(file, pid);
+                void Apply()
+                {
+                    var f = filter.Text.Trim();
+                    var shown = !direct || f.Length == 0 ? all
+                        : all.Where(m => m.Pid.Contains(f, StringComparison.OrdinalIgnoreCase) || m.StoreName.Contains(f, StringComparison.OrdinalIgnoreCase)).ToList();
+                    _grid.ItemsSource = shown;
+                    if (shown.Count > 0) _grid.SelectedIndex = 0;
+                    status.Text = $"{shown.Count} machines. Ctrl+C or Copy IP copies the selected IP address(es).";
+                }
+
+                filter.TextChanged += (_, _) => Apply();
+                Apply();
+                if (direct) filter.Focus();
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException)
             {

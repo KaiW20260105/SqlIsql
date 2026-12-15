@@ -109,7 +109,7 @@ public partial class MainWindow : Window
             else if (e.Key == Key.F7) { e.Handled = true; _ = LookupTableAsync(); }
             else if (e.Key == Key.F4) { e.Handled = true; ShowSqlHistory(); }
             else if (e.Key == Key.F8) { e.Handled = true; _ = LookupAsync(procedure: true); }
-            else if (e.Key == Key.F11) { e.Handled = true; Connect_Click(this, e); }
+            else if (e.Key == Key.F11) { e.Handled = true; if (Keyboard.Modifiers == ModifierKeys.Control) ConnectStandard_Click(this, e); else Connect_Click(this, e); }
             else if (e.Key == Key.F12) { e.Handled = true; Disconnect_Click(this, e); }
             else if (e.Key == Key.F9) { e.Handled = true; _ = ExecuteAsync(selectedOnly: true); }
             else if (e.Key == Key.F3) { e.Handled = true; FindNext(Keyboard.Modifiers == ModifierKeys.Shift); }
@@ -118,9 +118,12 @@ public partial class MainWindow : Window
             else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O) { e.Handled = true; OpenScript_Click(this, e); }
             else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S) { e.Handled = true; SaveScript(Current, false); }
             else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.C) { e.Handled = true; Commit_Click(this, e); }
+            else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.M) { e.Handled = true; StoreMachines_Click(this, e); }
             else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.R) { e.Handled = true; Rollback_Click(this, e); }
         };
         _plusTab.AllowDrop = true;
+        var hasStoreFile = StoreDirectory.FindExport() is not null;
+        StoreMachinesButton.Visibility = MenuStoreMachines.Visibility = hasStoreFile ? Visibility.Visible : Visibility.Collapsed;
         _plusTab.Drop += PlusTab_Drop;
         Tabs.Items.Add(_plusTab);
         AddTab();
@@ -787,12 +790,25 @@ public partial class MainWindow : Window
         RefreshStatus();
     }
 
-    private async void Connect_Click(object sender, RoutedEventArgs e)
+    private void Connect_Click(object sender, RoutedEventArgs e) => ConnectAsync(standard: false);
+
+    private void ConnectStandard_Click(object sender, RoutedEventArgs e) => ConnectAsync(standard: true);
+
+    /// <summary>Opens the store machines list directly (all PIDs, filterable) without going through the connect dialog.</summary>
+    private void StoreMachines_Click(object sender, RoutedEventArgs e)
+    {
+        if (StoreDirectory.FindExport() is not { } file) return;
+
+        new StoreMachinesWindow(file) { Owner = this }.ShowDialog();
+    }
+
+    /// <summary>Goes straight to the Connect by Store PID window when the PID spreadsheet is present, unless the standard dialog is requested.</summary>
+    private async void ConnectAsync(bool standard)
     {
         if (Current is not { } tab) return;
         if (tab.Session is not null || tab.Asa is not null) return;
 
-        var dlg = new ConnectDialog(_settings) { Owner = this };
+        var dlg = new ConnectDialog(_settings, startWithStorePicker: !standard) { Owner = this };
         if (dlg.ShowDialog() != true) return;
         if (dlg.AsaInfo is { } asaInfo)
         {

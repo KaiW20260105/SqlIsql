@@ -41,7 +41,7 @@ public static partial class StoreDirectory
         Load(path).Where(s => s.Active).OrderBy(s => s.Pid, StringComparer.Ordinal).ThenBy(s => s.MachineName, StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>Every machine (servers and workstations) listed for one PID, server first.</summary>
-    public static List<StoreMachine> LoadMachines(string path, string pid)
+    public static List<StoreMachine> LoadMachines(string path, string? pid)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
@@ -60,7 +60,7 @@ public static partial class StoreDirectory
         var list = new List<StoreMachine>();
         foreach (var r in rows.Skip(1))
         {
-            if (!Get(r, pidCol).Equals(pid, StringComparison.OrdinalIgnoreCase)) continue;
+            if (pid is not null && !Get(r, pidCol).Equals(pid, StringComparison.OrdinalIgnoreCase)) continue;
             var osText = Get(r, os);
             if (Get(r, build) is { Length: > 0 } b) osText = (osText + " (" + b + ")").Trim();
             list.Add(new StoreMachine(Get(r, pidCol), Get(r, store), Get(r, machineCol), Get(r, ip).Replace(",", ", ").Replace(";", ", ").Replace("  ", " "),
@@ -68,7 +68,7 @@ public static partial class StoreDirectory
                 !Get(r, inactive).Equals("Yes", StringComparison.OrdinalIgnoreCase)));
         }
 
-        return list.OrderBy(m => m.MachineName.Contains("SVR", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+        return list.OrderBy(m => m.Pid, StringComparer.Ordinal).ThenBy(m => m.MachineName.Contains("SVR", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ThenBy(m => m.MachineName, StringComparer.OrdinalIgnoreCase).ToList();
     }
 

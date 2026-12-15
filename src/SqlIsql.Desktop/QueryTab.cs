@@ -101,9 +101,18 @@ public sealed class QueryTab : TabItem
         UpdateHeader(null);
     }
 
+    private static bool IsInGrid(DependencyObject? d)
+    {
+        for (; d is not null; d = d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is DataGrid) return true;
+        return false;
+    }
+
     private void OnWheel(bool editor, System.Windows.Input.MouseWheelEventArgs e)
     {
         if ((System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) == 0) return;
+        // Over a result grid, Ctrl+wheel scrolls horizontally (handled by the grid) instead of zooming.
+        if (!editor && IsInGrid(e.OriginalSource as DependencyObject)) return;
         e.Handled = true;
         ZoomRequested?.Invoke(editor, e.Delta);
     }
