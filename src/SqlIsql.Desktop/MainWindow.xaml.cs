@@ -134,6 +134,7 @@ public partial class MainWindow : Window
             if (_startupConnectShown) return;
             _startupConnectShown = true;
             ShowWhatsNewIfUpdated();
+            if (!AccessControl.CanWrite) MessageBox.Show(this, AccessControl.ReadOnlyMessage, "Read-only", MessageBoxButton.OK, MessageBoxImage.Information);
             Connect_Click(this, new RoutedEventArgs());
         };
     }
@@ -748,7 +749,7 @@ public partial class MainWindow : Window
         PidBadge.Visibility = pid is null ? Visibility.Collapsed : Visibility.Visible;
         PidSeparator.Visibility = PidBadge.Visibility;
         PidBadgeText.Text = pid ?? "";
-        Title = "SqlIsql" + (pid is null ? "" : $" - {pid}") + (DbUser(Current) is { } du ? $" - {du}" : "");
+        Title = "SqlIsql" + (AccessControl.CanWrite ? "" : " [Read-only]") + (pid is null ? "" : $" - {pid}") + (DbUser(Current) is { } du ? $" - {du}" : "");
         if (Current is not { } tab)
         {
             ConnectionStatus.Text = "No tab";
@@ -1005,6 +1006,7 @@ public partial class MainWindow : Window
         _settings.Save();
         var (sql, scope) = rerun ? tab.LastRun ?? ("", ExecutionScope.AllText) : tab.GetSql(selectedOnly);
         if (string.IsNullOrWhiteSpace(sql)) return;
+        if (!AccessControl.CanWrite && AccessControl.ChangesData(sql)) { MessageBox.Show(this, AccessControl.ReadOnlyMessage, "Read-only", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         if (!rerun && !ConfirmDiscardGridEdits(tab)) return;
         if (rerun) tab.DiscardGridEdits();
         tab.LastRun = (sql, scope);
@@ -1048,6 +1050,7 @@ public partial class MainWindow : Window
         _settings.Save();
         var (sql, scope) = rerun ? tab.LastRun ?? ("", ExecutionScope.AllText) : tab.GetSql(selectedOnly);
         if (string.IsNullOrWhiteSpace(sql)) return;
+        if (!AccessControl.CanWrite && AccessControl.ChangesData(sql)) { MessageBox.Show(this, AccessControl.ReadOnlyMessage, "Read-only", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         if (!rerun && !ConfirmDiscardGridEdits(tab)) return;
         if (rerun) tab.DiscardGridEdits();
         tab.LastRun = (sql, scope);

@@ -151,6 +151,7 @@ public sealed class QueryTab : TabItem
 
     public void ShowResult(ExecutionResult result, GridContext? editing = null, AsaGridContext? asaEditing = null)
     {
+        if (!AccessControl.CanWrite) { editing = null; asaEditing = null; }
         ResultTabs.Items.Clear();
         _views.Clear();
         LastResultSets = result.ResultSets.ToList();

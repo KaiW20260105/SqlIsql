@@ -9,6 +9,10 @@ public static class ChangeLog
 
     private static readonly Release[] Releases =
     [
+        new(new Version(1, 0, 349, 3),
+        [
+            "Access control: only members of the CA\\PTS-DevSup group can change data. Everyone else gets a read-only SqlIsql: result grids are not editable and INSERT / UPDATE / DELETE statements are blocked.",
+        ]),
         new(new Version(1, 0, 349, 2),
         [
             "SQL Anywhere connect: servers that need SET TEMPORARY OPTION CONNECTION_AUTHENTICATION get it applied automatically after connecting. The value is stored encrypted and is never shown in the app.",
