@@ -32,6 +32,7 @@ public sealed class ConnectDialog : Window
     private readonly TextBox _asaServerName = new();
     private readonly TextBox _asaDbName = new();
     private readonly TextBox _asaExtra = new();
+    private readonly TextBox _asaInit = new() { TextWrapping = TextWrapping.Wrap, AcceptsReturn = false, MaxHeight = 60, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly Button _asaBrowse = new() { Content = "Browse...", IsEnabled = false, Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0) };
     private readonly ComboBox _asaUser = new() { IsEditable = true };
     private readonly PasswordBox _asaPassword = new();
@@ -98,6 +99,8 @@ public sealed class ConnectDialog : Window
         p.Children.Add(_asaDbName);
         p.Children.Add(new TextBlock { Text = "Extra connection parameters (optional, e.g. AUTH=...;APP=...)", Margin = new Thickness(0, 10, 0, 2) });
         p.Children.Add(_asaExtra);
+        p.Children.Add(new TextBlock { Text = "Init SQL run after connect (optional, e.g. SET TEMPORARY OPTION CONNECTION_AUTHENTICATION='...')", Margin = new Thickness(0, 10, 0, 2) });
+        p.Children.Add(_asaInit);
         p.Children.Add(new TextBlock
         {
             Text = "Uses the 64-bit ODBC data sources on this PC (SQL Anywhere / Sybase ASA driver). Nothing is committed until you click Commit.",
@@ -122,6 +125,7 @@ public sealed class ConnectDialog : Window
         _asaServerName.Text = s.AsaServerName ?? "";
         _asaDbName.Text = s.AsaDatabaseName ?? "";
         _asaExtra.Text = s.AsaExtraParams ?? "";
+        _asaInit.Text = s.AsaInitSql ?? "";
         _asaUser.Text = s.AsaUserId ?? "";
         _asaRemember.IsChecked = s.AsaRememberPassword;
         if (s.GetAsaPassword() is { } saved) _asaPassword.Password = saved;
@@ -178,8 +182,9 @@ public sealed class ConnectDialog : Window
             _settings.AsaUseHost = false;
         }
 
-        AsaInfo = AsaInfo! with { ExtraParams = _asaExtra.Text.Trim() };
+        AsaInfo = AsaInfo! with { ExtraParams = _asaExtra.Text.Trim(), InitSql = _asaInit.Text.Trim() };
         _settings.AsaExtraParams = _asaExtra.Text.Trim();
+        _settings.AsaInitSql = _asaInit.Text.Trim();
 
         _settings.DatabaseType = "Asa";
         _settings.AsaUseFile = useFile;

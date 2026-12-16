@@ -73,6 +73,8 @@ public sealed class AsaEditableView : Grid, IGridEditView
             _table.Columns.Add(candidate, typeof(string));
         }
 
+        GridHelper.AddNumericSortColumns(_table, rs.Columns.Select((c, i) => (_names[i], c.SqlTypeName)));
+
         _table.BeginLoadData();
         for (var r = 0; r < rs.Rows.RowCount; r++)
         {
@@ -95,7 +97,7 @@ public sealed class AsaEditableView : Grid, IGridEditView
         };
         _grid.AutoGeneratingColumn += (_, e) =>
         {
-            if (e.PropertyName is StateCol or GridHelper.ModCol) { e.Cancel = true; return; }
+            if (e.PropertyName is StateCol or GridHelper.ModCol || GridHelper.IsSortShadow(e.PropertyName)) { e.Cancel = true; return; }
             e.Column.SortMemberPath = e.PropertyName;
             e.Column.Header = e.PropertyName.Replace("_", "__");
             e.Column.IsReadOnly = true;

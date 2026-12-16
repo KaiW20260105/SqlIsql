@@ -83,6 +83,8 @@ public sealed class EditableResultView : Grid, IGridEditView
             _table.Columns.Add(_names[c], typeof(string));
         }
 
+        GridHelper.AddNumericSortColumns(_table, rs.Columns.Select((c, i) => (_names[i], c.SqlTypeName)));
+
         _table.BeginLoadData();
         for (var r = 0; r < _baseCount; r++)
         {
@@ -198,7 +200,7 @@ public sealed class EditableResultView : Grid, IGridEditView
 
     private void OnAutoGeneratingColumn(object? sender, DataGridAutoGeneratingColumnEventArgs e)
     {
-        if (e.PropertyName is KeyCol or StateCol or GridHelper.ModCol) { e.Cancel = true; return; }
+        if (e.PropertyName is KeyCol or StateCol or GridHelper.ModCol || GridHelper.IsSortShadow(e.PropertyName)) { e.Cancel = true; return; }
         e.Column.SortMemberPath = e.PropertyName;
         e.Column.Header = e.PropertyName.Replace("_", "__");
         e.Column.IsReadOnly = !(_editableColumns is not null && _ordinalByName.TryGetValue(e.PropertyName, out var o) && _editableColumns.Contains(o));

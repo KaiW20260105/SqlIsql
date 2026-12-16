@@ -172,6 +172,7 @@ public sealed class QueryTab : TabItem
             }
             var table = new DataTable();
             foreach (var c in rs.Columns) table.Columns.Add(Unique(table, c.Name), typeof(string));
+            GridHelper.AddNumericSortColumns(table, rs.Columns.Select((c, i) => (table.Columns[i].ColumnName, c.SqlTypeName)));
             for (var r = 0; r < rs.Rows.RowCount; r++)
             {
                 var row = table.NewRow();
@@ -181,10 +182,14 @@ public sealed class QueryTab : TabItem
             }
 
             var grid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = true, SelectionUnit = DataGridSelectionUnit.CellOrRowHeader, SelectionMode = DataGridSelectionMode.Extended };
-            grid.AutoGeneratingColumn += (_, e) => GridHelper.StyleNullCells(e.Column);
+            grid.AutoGeneratingColumn += (_, e) =>
+            {
+                if (GridHelper.IsSortShadow(e.PropertyName)) { e.Cancel = true; return; }
+                GridHelper.StyleNullCells(e.Column);
+            };
             grid.ItemsSource = table.DefaultView;
             GridHelper.AttachRowNumbers(grid);
-            GridHelper.AttachReadOnlyMenu(grid, ScriptContext.For(ScriptContext.GuessTable(rs), rs, table.Columns.Cast<DataColumn>().Select(c => c.ColumnName).ToList(), []));
+            GridHelper.AttachReadOnlyMenu(grid, ScriptContext.For(ScriptContext.GuessTable(rs), rs, table.Columns.Cast<DataColumn>().Select(c => c.ColumnName).Where(n => !GridHelper.IsSortShadow(n)).ToList(), []));
             GridHelper.AttachCopyKey(grid);
             GridHelper.SetColumnTypes(grid, rs.Columns.Select((c, i) => (table.Columns[i].ColumnName, c.SqlTypeName)));
             var header = $"Result {rs.Index + 1} ({rs.Rows.RowCount} rows{(rs.IsTruncated ? ", truncated" : "")})";

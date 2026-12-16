@@ -9,6 +9,14 @@ public static class ChangeLog
 
     private static readonly Release[] Releases =
     [
+        new(new Version(1, 0, 349, 2),
+        [
+            "SQL Anywhere connect: new \"Init SQL run after connect\" box, for servers that need SET TEMPORARY OPTION CONNECTION_AUTHENTICATION before they allow updates / procedure calls.",
+        ]),
+        new(new Version(1, 0, 349, 1),
+        [
+            "Result grid: clicking a column header sorts numeric columns by value (1, 2, 6, 10, 36) instead of as text.",
+        ]),
         new(new Version(1, 0, 348, 3),
         [
             "Result grid: Ctrl + mouse wheel zooms in / out and Shift + mouse wheel scrolls sideways.",

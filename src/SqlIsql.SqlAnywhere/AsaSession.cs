@@ -14,6 +14,9 @@ public sealed record AsaConnectionInfo(string? DsnName, string? DsnFile, string 
     /// <summary>Extra ODBC connection parameters (e.g. AUTH=..., APP=...), appended as typed. May contain secrets.</summary>
     public string? ExtraParams { get; init; }
 
+    /// <summary>SQL run right after connecting (e.g. SET TEMPORARY OPTION CONNECTION_AUTHENTICATION=...). May contain secrets.</summary>
+    public string? InitSql { get; init; }
+
     public string DisplayName => !string.IsNullOrWhiteSpace(Host) ? Host! : !string.IsNullOrWhiteSpace(DsnName) ? DsnName! : System.IO.Path.GetFileNameWithoutExtension(DsnFile ?? "") is { Length: > 0 } f ? f : "ASA";
 
     /// <summary>Built at connect time only; contains the password and must never be logged or shown.</summary>
@@ -75,6 +78,9 @@ public sealed class AsaSession : IAsyncDisposable
 
     public OdbcConnection Connection => _connection;
 
+    /// <summary>The server's Authenticated property right after the init SQL ran (null when no init SQL).</summary>
+    public string? InitAuthenticated { get; private set; }
+
     /// <summary>Creates a command on this session's connection and open transaction (for catalog lookups).</summary>
     public System.Data.Common.DbCommand CreateLookupCommand(string sql) => CreateCommand(sql);
 
@@ -94,6 +100,17 @@ public sealed class AsaSession : IAsyncDisposable
                 }
 
                 _transaction = _connection.BeginTransaction();
+
+                if (!string.IsNullOrWhiteSpace(Info.InitSql))
+                {
+                    using (var init = CreateCommand(Info.InitSql)) init.ExecuteNonQuery();
+                    try
+                    {
+                        using var chk = CreateCommand("SELECT connection_property('Authenticated')");
+                        InitAuthenticated = chk.ExecuteScalar()?.ToString();
+                    }
+                    catch (Exception ex) when (ex is OdbcException or InvalidOperationException) { }
+                }
             }, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is OdbcException or InvalidOperationException or ArgumentException)

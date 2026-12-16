@@ -193,7 +193,60 @@ internal static class GridHelper
         grid.LoadingRow += (_, e) => e.Row.Header = (e.Row.GetIndex() + 1).ToString();
         if (grid.Items is INotifyCollectionChanged incc)
             incc.CollectionChanged += (_, _) => grid.Dispatcher.BeginInvoke(new Action(() => Renumber(grid)), System.Windows.Threading.DispatcherPriority.Background);
+        grid.Sorting += SortNumeric;
         grid.Sorting += (_, _) => grid.Dispatcher.BeginInvoke(new Action(() => Renumber(grid)), System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>Hidden numeric twin of a numeric column (cells hold text), so sorting follows the value instead of the characters.</summary>
+    public const string SortPrefix = "__sort_";
+
+    public static bool IsSortShadow(string name) => name.StartsWith(SortPrefix, StringComparison.Ordinal);
+
+    private static readonly System.Text.RegularExpressions.Regex NumericType = new(
+        @"^\s*((unsigned\s+)?(tiny|small|big)?int(eger)?|dec(imal)?|numeric|number|(small)?money|float|real|double(\s+precision)?)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>Adds a hidden decimal column for each numeric SQL column and keeps it in step with the text cell. Call before filling the table.</summary>
+    public static void AddNumericSortColumns(DataTable table, IEnumerable<(string Column, string SqlType)> types)
+    {
+        var map = new Dictionary<string, DataColumn>();
+        foreach (var (name, type) in types)
+            if (NumericType.IsMatch(type ?? "") && table.Columns.Contains(name) && !map.ContainsKey(name))
+                map[name] = table.Columns.Add(SortPrefix + name, typeof(decimal));
+        if (map.Count == 0) return;
+
+        table.ColumnChanged += (_, e) =>
+        {
+            if (e.Column is { } col && map.TryGetValue(col.ColumnName, out var shadow)) e.Row[shadow] = ParseNumber(e.Row[col] as string);
+        };
+    }
+
+    private static object ParseNumber(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text == QueryTab.NullText) return DBNull.Value;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (decimal.TryParse(text, System.Globalization.NumberStyles.Float, inv, out var d)) return d;
+        return double.TryParse(text, System.Globalization.NumberStyles.Float, inv, out var f) && Math.Abs(f) < 7.9e28 ? (decimal)f : DBNull.Value;
+    }
+
+    private static void SortNumeric(object? sender, DataGridSortingEventArgs e)
+    {
+        var grid = (DataGrid)sender!;
+        var name = e.Column.SortMemberPath;
+        if (string.IsNullOrEmpty(name) || grid.ItemsSource is not DataView { Table: { } table } || !table.Columns.Contains(SortPrefix + name)) return;
+
+        e.Handled = true;
+        var dir = e.Column.SortDirection == System.ComponentModel.ListSortDirection.Ascending
+            ? System.ComponentModel.ListSortDirection.Descending : System.ComponentModel.ListSortDirection.Ascending;
+        var view = System.Windows.Data.CollectionViewSource.GetDefaultView(grid.ItemsSource);
+        using (view.DeferRefresh())
+        {
+            view.SortDescriptions.Clear();
+            view.SortDescriptions.Add(new System.ComponentModel.SortDescription(SortPrefix + name, dir));
+        }
+
+        foreach (var c in grid.Columns) c.SortDirection = null;
+        e.Column.SortDirection = dir;
     }
 
     /// <summary>Shift+wheel always scrolls sideways; plain wheel scrolls sideways when all rows fit vertically, otherwise up/down. Ctrl+wheel (zoom) is left alone.</summary>

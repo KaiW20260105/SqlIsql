@@ -872,7 +872,7 @@ public partial class MainWindow : Window
             tab.StoreName = storeName;
             tab.ConnectionLogId = _connLog.Opened(info.UserId, "SQL Anywhere", info.DisplayName,
                 string.IsNullOrWhiteSpace(info.DatabaseName) ? null : info.DatabaseName, pid, storeName);
-            ExecutionStatus.Text = "Connected";
+            ExecutionStatus.Text = session.InitAuthenticated is { } auth ? $"Connected (init SQL ran; Authenticated = {auth})" : "Connected";
         }
         catch (Exception ex)
         {
