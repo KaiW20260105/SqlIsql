@@ -73,6 +73,10 @@ public sealed class UserSettings
     public string? AsaDatabaseName { get; set; }
     public string? AsaExtraParams { get; set; }
     public string? AsaInitSql { get; set; }
+    public string? AsaProtectedInitSql { get; set; }
+
+    /// <summary>Init SQL (may hold an authentication signature): kept encrypted for this Windows user and never shown in the UI.</summary>
+    public string? GetAsaInitSql() => Unprotect(AsaProtectedInitSql);
     public string? AsaDsnName { get; set; }
     public string? AsaDsnFile { get; set; }
     public bool AsaUseFile { get; set; }
@@ -149,6 +153,12 @@ public sealed class UserSettings
         if (s.AsaRememberPassword && !string.IsNullOrWhiteSpace(s.AsaUserId) && s.AsaProtectedPassword is not null
             && !s.SavedLogins.Any(l => l.Kind == "Asa" && l.User.Equals(s.AsaUserId, StringComparison.OrdinalIgnoreCase)))
             s.SavedLogins.Add(new SavedLogin { Kind = "Asa", User = s.AsaUserId, ProtectedPassword = s.AsaProtectedPassword });
+        if (!string.IsNullOrWhiteSpace(s.AsaInitSql))
+        {
+            s.AsaProtectedInitSql = Protect(s.AsaInitSql.Trim());
+            s.AsaInitSql = null;
+            s.Save();
+        }
         return s;
     }
 

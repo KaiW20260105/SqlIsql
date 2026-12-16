@@ -11,7 +11,7 @@ public static class ChangeLog
     [
         new(new Version(1, 0, 349, 2),
         [
-            "SQL Anywhere connect: new \"Init SQL run after connect\" box, for servers that need SET TEMPORARY OPTION CONNECTION_AUTHENTICATION before they allow updates / procedure calls.",
+            "SQL Anywhere connect: servers that need SET TEMPORARY OPTION CONNECTION_AUTHENTICATION get it applied automatically after connecting. The value is stored encrypted and is never shown in the app.",
         ]),
         new(new Version(1, 0, 349, 1),
         [
