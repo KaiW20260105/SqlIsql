@@ -76,7 +76,35 @@ public sealed class UserSettings
     public string? AsaProtectedInitSql { get; set; }
 
     /// <summary>Init SQL (may hold an authentication signature): kept encrypted for this Windows user and never shown in the UI.</summary>
-    public string? GetAsaInitSql() => Unprotect(AsaProtectedInitSql);
+    public string? GetAsaInitSql()
+    {
+        var sql = Unprotect(AsaProtectedInitSql);
+        if (!string.IsNullOrWhiteSpace(sql)) return sql;
+        sql = FindInstalledInitSql();
+        if (sql is not null) { AsaProtectedInitSql = Protect(sql); Save(); }
+        return sql;
+    }
+
+    /// <summary>Looks for the authentication statement in an installed Propel / Nexxsys app config on this PC.</summary>
+    private static string? FindInstalledInitSql()
+    {
+        var pattern = new System.Text.RegularExpressions.Regex(@"SET TEMPORARY OPTION CONNECTION_AUTHENTICATION\s*=\s*'[^']*'", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        foreach (var dir in new[] { @"C:\Nexxsys", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Propharm") })
+        {
+            if (!Directory.Exists(dir)) continue;
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(dir, "*.config", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true }))
+                {
+                    var m = pattern.Match(File.ReadAllText(file));
+                    if (m.Success) return m.Value;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        return null;
+    }
     public string? AsaDsnName { get; set; }
     public string? AsaDsnFile { get; set; }
     public bool AsaUseFile { get; set; }

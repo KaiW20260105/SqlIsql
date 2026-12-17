@@ -81,6 +81,9 @@ public sealed class AsaSession : IAsyncDisposable
     /// <summary>The server's Authenticated property right after the init SQL ran (null when no init SQL).</summary>
     public string? InitAuthenticated { get; private set; }
 
+    /// <summary>Error from the init SQL, if it failed (the connection itself stays open).</summary>
+    public string? InitError { get; private set; }
+
     /// <summary>Creates a command on this session's connection and open transaction (for catalog lookups).</summary>
     public System.Data.Common.DbCommand CreateLookupCommand(string sql) => CreateCommand(sql);
 
@@ -103,13 +106,16 @@ public sealed class AsaSession : IAsyncDisposable
 
                 if (!string.IsNullOrWhiteSpace(Info.InitSql))
                 {
-                    using (var init = CreateCommand(Info.InitSql)) init.ExecuteNonQuery();
                     try
                     {
+                        using (var init = CreateCommand(Info.InitSql)) init.ExecuteNonQuery();
                         using var chk = CreateCommand("SELECT connection_property('Authenticated')");
                         InitAuthenticated = chk.ExecuteScalar()?.ToString();
                     }
-                    catch (Exception ex) when (ex is OdbcException or InvalidOperationException) { }
+                    catch (Exception ex) when (ex is OdbcException or InvalidOperationException)
+                    {
+                        InitError = ex.Message;
+                    }
                 }
             }, cancellationToken).ConfigureAwait(false);
         }
@@ -153,6 +159,18 @@ public sealed class AsaSession : IAsyncDisposable
         Task.Run(() =>
         {
             var savepoint = false;
+            string? auth = null;
+            if (!string.IsNullOrWhiteSpace(Info.InitSql))
+            {
+                try
+                {
+                    using (var init = CreateCommand(Info.InitSql)) init.ExecuteNonQuery();
+                    using var chk = CreateCommand("SELECT connection_property('Authenticated')");
+                    auth = chk.ExecuteScalar()?.ToString();
+                }
+                catch (Exception ex) when (ex is OdbcException or InvalidOperationException) { auth = "init failed: " + ex.Message; }
+            }
+
             try
             {
                 using var sp = CreateCommand("SAVEPOINT sqlisql_grid");
@@ -183,6 +201,7 @@ public sealed class AsaSession : IAsyncDisposable
                     }
 
                     var msg = ex is OdbcException oe && oe.Errors.Count > 0 ? oe.Errors[0].Message : ex.Message;
+                    if (auth is not null) msg += $" (Authenticated = {auth})";
                     return new AsaApplyReport(false, rolledBack ? 0 : applied, st.Tag, msg, rolledBack);
                 }
             }

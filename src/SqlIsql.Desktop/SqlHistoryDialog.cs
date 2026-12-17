@@ -14,6 +14,14 @@ public sealed class SqlHistoryDialog : Window
         public SqlHistoryEntry Entry { get; } = entry;
         public string Time => Entry.LastUsed.ToString("yyyy-MM-dd HH:mm");
         public string Connection => Entry.Label;
+        public string Database
+        {
+            get
+            {
+                var platform = Entry.Platform ?? (Entry.Key.StartsWith("ASA:") ? "Sybase" : Entry.Key.StartsWith("SQL Server:") ? "SQL Server" : null);
+                return platform is null ? Entry.Database ?? "" : string.IsNullOrEmpty(Entry.Database) ? platform : $"{platform}: {Entry.Database}";
+            }
+        }
         public string Duration => Entry.LastDurationMs is { } ms ? (ms >= 1000 ? $"{ms / 1000.0:0.##} s" : $"{ms} ms") : "";
         public string Rows => Entry.LastRowsReturned is null && Entry.LastRowsAffected is null ? ""
             : string.Join(", ", new[] { Entry.LastRowsReturned is > 0 ? $"{Entry.LastRowsReturned:N0} returned" : null, Entry.LastRowsAffected is > 0 ? $"{Entry.LastRowsAffected:N0} affected" : null }.Where(s => s is not null)) is { Length: > 0 } s2 ? s2 : "0";
@@ -38,6 +46,7 @@ public sealed class SqlHistoryDialog : Window
     private readonly ListView _historyList = new() { SelectionMode = SelectionMode.Single };
     private readonly ListView _bookmarkList = new() { SelectionMode = SelectionMode.Single };
     private readonly TabControl _tabs = new();
+    private readonly CheckBox _allConnections = new() { Content = "Show history from all connections / PIDs run by me on this machine", Margin = new Thickness(0, 0, 0, 6) };
     private readonly TextBox _preview = new()
     {
         IsReadOnly = true, MinHeight = 40, FontFamily = new FontFamily("Consolas"),
@@ -109,6 +118,8 @@ public sealed class SqlHistoryDialog : Window
         var filterPanel = new StackPanel();
         filterPanel.Children.Add(new TextBlock { Text = "Filter:", Margin = new Thickness(0, 0, 0, 2) });
         filterPanel.Children.Add(_filter);
+        filterPanel.Children.Add(_allConnections);
+        _allConnections.Click += (_, _) => Reload();
         var splitter = new System.Windows.Controls.GridSplitter
         {
             Height = 6, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center,
@@ -202,10 +213,11 @@ public sealed class SqlHistoryDialog : Window
     {
         var grid = new GridView();
         grid.Columns.Add(new GridViewColumn { Header = "Last used", DisplayMemberBinding = B(nameof(HistoryRow.Time)), Width = 120 });
-        grid.Columns.Add(new GridViewColumn { Header = "Connection", DisplayMemberBinding = B(nameof(HistoryRow.Connection)), Width = 110 });
-        grid.Columns.Add(new GridViewColumn { Header = "Duration", DisplayMemberBinding = B(nameof(HistoryRow.Duration)), Width = 80 });
-        grid.Columns.Add(new GridViewColumn { Header = "Rows", DisplayMemberBinding = B(nameof(HistoryRow.Rows)), Width = 130 });
-        grid.Columns.Add(new GridViewColumn { Header = "SQL", DisplayMemberBinding = B(nameof(HistoryRow.Text)), Width = 440 });
+        grid.Columns.Add(new GridViewColumn { Header = "Connection / PID", DisplayMemberBinding = B(nameof(HistoryRow.Connection)), Width = 170 });
+        grid.Columns.Add(new GridViewColumn { Header = "Database", DisplayMemberBinding = B(nameof(HistoryRow.Database)), Width = 160 });
+        grid.Columns.Add(new GridViewColumn { Header = "Duration", DisplayMemberBinding = B(nameof(HistoryRow.Duration)), Width = 70 });
+        grid.Columns.Add(new GridViewColumn { Header = "Rows", DisplayMemberBinding = B(nameof(HistoryRow.Rows)), Width = 110 });
+        grid.Columns.Add(new GridViewColumn { Header = "SQL", DisplayMemberBinding = B(nameof(HistoryRow.Text)), Width = 330 });
         _historyList.View = grid;
     }
 
@@ -250,13 +262,14 @@ public sealed class SqlHistoryDialog : Window
         }
         else
         {
-            _historyList.ItemsSource = _history.For(_key).Where(e => Match(e.Sql)).Select(e => new HistoryRow(e)).ToList();
+            _historyList.ItemsSource = (_allConnections.IsChecked == true ? _history.All() : _history.For(_key)).Where(e => Match(e.Sql)).Select(e => new HistoryRow(e)).ToList();
         }
 
         _hint.Text = OnBookmarks
             ? "Reusable scripts, available on every connection and never removed automatically. Describe adds a note. Edit the SQL in the lower pane and click Save SQL (drag the bar between the panes to resize them). Share with other users lets everyone on this machine use a script, but only the person who shared it can change or delete it. Double-click or press Insert to add the SQL to the editor."
             : "Every SQL statement run on this connection, with when it ran, how long it took and the rows returned or affected. Click Bookmark to copy a statement into the Bookmarks tab. Double-click or press Insert to add the SQL to the editor.";
         _addBookmark.Visibility = OnBookmarks ? Visibility.Collapsed : Visibility.Visible;
+        _allConnections.Visibility = OnBookmarks ? Visibility.Collapsed : Visibility.Visible;
         _describe.Visibility = _share.Visibility = OnBookmarks ? Visibility.Visible : Visibility.Collapsed;
         UpdateSelection();
     }

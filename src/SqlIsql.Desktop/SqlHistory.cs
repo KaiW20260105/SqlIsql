@@ -13,6 +13,11 @@ public sealed class SqlHistoryEntry
     /// <summary>Identifies the connection the SQL ran on (store PID, SQL Anywhere data source, or SQL Server name).</summary>
     public string Key { get; set; } = "";
     public string Label { get; set; } = "";
+    /// <summary>Database the SQL ran against (when known).</summary>
+    public string? Database { get; set; }
+
+    /// <summary>"Sybase" (SQL Anywhere) or "SQL Server".</summary>
+    public string? Platform { get; set; }
     public string Sql { get; set; } = "";
     public DateTime LastUsed { get; set; } = DateTime.Now;
     public int Runs { get; set; } = 1;
@@ -94,7 +99,7 @@ public sealed class SqlHistory
 
     // ----- Execution history -----
 
-    public SqlHistoryEntry? Record(string key, string label, string sql)
+    public SqlHistoryEntry? Record(string key, string label, string sql, string? database = null, string? platform = null)
     {
         sql = sql.Trim();
         if (sql.Length == 0) return null;
@@ -104,10 +109,12 @@ public sealed class SqlHistory
             existing.LastUsed = DateTime.Now;
             existing.Runs++;
             existing.Label = label;
+            existing.Database = database;
+            existing.Platform = platform ?? existing.Platform;
         }
         else
         {
-            existing = new SqlHistoryEntry { Key = key, Label = label, Sql = sql };
+            existing = new SqlHistoryEntry { Key = key, Label = label, Sql = sql, Database = database, Platform = platform };
             _items.Add(existing);
             var surplus = _items.Where(i => i.Key == key).OrderByDescending(i => i.LastUsed).Skip(MaxPerConnection).ToList();
             foreach (var s in surplus) _items.Remove(s);
@@ -128,6 +135,9 @@ public sealed class SqlHistory
 
     /// <summary>What ran on this connection, newest first.</summary>
     public List<SqlHistoryEntry> For(string key) => _items.Where(i => i.Key == key).OrderByDescending(i => i.LastUsed).ToList();
+
+    /// <summary>Everything the current Windows user ran on this machine, on any connection, newest first.</summary>
+    public List<SqlHistoryEntry> All() => _items.OrderByDescending(i => i.LastUsed).ToList();
 
     /// <summary>Removes history not used within <paramref name="days"/> days. Bookmarks are never removed.</summary>
     public void Purge(int days)

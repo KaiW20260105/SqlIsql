@@ -9,6 +9,22 @@ public static class ChangeLog
 
     private static readonly Release[] Releases =
     [
+        new(new Version(1, 0, 350, 2),
+        [
+            "SQL Anywhere: if no authentication is stored on this PC, it is picked up (and kept encrypted) from an installed Nexxsys / Propel app config, so Apply to Database works on stores. Apply also reports the Authenticated state if it fails.",
+        ]),
+        new(new Version(1, 0, 350, 1),
+        [
+            "Fixed: connecting through the Store PID picker (F11) did not apply the stored authentication, causing 'Authentication violation' on Apply to Database.",
+        ]),
+        new(new Version(1, 0, 349, 5),
+        [
+            "SQL History: the Database column now says whether each entry ran on Sybase (SQL Anywhere) or SQL Server.",
+        ]),
+        new(new Version(1, 0, 349, 4),
+        [
+            "SQL History: new checkbox on the History tab shows everything you ran on this machine on any connection. The list shows the PID / connection and the database each statement ran against.",
+        ]),
         new(new Version(1, 0, 349, 3),
         [
             "Access control: only members of the CA\\PTS-DevSup group can change data. Everyone else gets a read-only SqlIsql: result grids are not editable and INSERT / UPDATE / DELETE statements are blocked.",

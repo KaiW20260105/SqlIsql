@@ -648,7 +648,11 @@ public partial class MainWindow : Window
         : null;
 
     private SqlHistoryEntry? RecordHistory(QueryTab tab, string sql) =>
-        HistoryKey(tab) is { } k ? _history.Record(k.Key, k.Label, sql) : null;
+        HistoryKey(tab) is { } k ? _history.Record(k.Key, k.Label, sql, HistoryDatabase(tab), tab.Asa is not null ? "Sybase" : "SQL Server") : null;
+
+    private static string? HistoryDatabase(QueryTab tab) =>
+        tab.Asa is { } asa ? (string.IsNullOrWhiteSpace(asa.Info.DatabaseName) ? asa.Info.DsnName : asa.Info.DatabaseName)
+        : tab.Session?.CurrentDatabase;
 
     private void RecordHistoryStats(SqlHistoryEntry? entry, ExecutionResult result)
     {
@@ -862,6 +866,7 @@ public partial class MainWindow : Window
 
     private async Task ConnectAsaAsync(QueryTab tab, AsaConnectionInfo info, string? pid = null, string? storeName = null)
     {
+        if (string.IsNullOrWhiteSpace(info.InitSql)) info = info with { InitSql = _settings.GetAsaInitSql() };
         var session = new AsaSession(info);
         try
         {
@@ -873,7 +878,7 @@ public partial class MainWindow : Window
             tab.StoreName = storeName;
             tab.ConnectionLogId = _connLog.Opened(info.UserId, "SQL Anywhere", info.DisplayName,
                 string.IsNullOrWhiteSpace(info.DatabaseName) ? null : info.DatabaseName, pid, storeName);
-            ExecutionStatus.Text = session.InitAuthenticated is { } auth ? $"Connected (init SQL ran; Authenticated = {auth})" : "Connected";
+            ExecutionStatus.Text = session.InitError is { } ie ? $"Connected, but init SQL failed: {ie}" : session.InitAuthenticated is { } auth ? $"Connected (init SQL ran; Authenticated = {auth})" : "Connected";
         }
         catch (Exception ex)
         {
